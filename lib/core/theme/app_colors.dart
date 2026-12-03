@@ -38,6 +38,7 @@ class AppColors {
   static const Color predictiveText = Color(0xFFA35200); // "Predicted" label text (contrast)
   static const Color failure = Color(0xFFB3261E);
   static const Color neutral = Color(0xFF607D8B);
+  static const Color maintenance = Color(0xFF5B3FA8); // maintenance mode (M22)
 
   // Soft badge backgrounds (M20 Admin user status)
   static const Color healthySoft = Color(0xFFE6F4EC);

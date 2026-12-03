@@ -14,4 +14,9 @@ extension AuthContext on BuildContext {
 
   /// The signed-in user; rebuilds the widget when it changes. Call only inside `build`.
   User? watchUser() => select((AuthBloc b) => b.state.currentUser);
+
+  /// True for JE/SSE (Station level, designation JE / SE / SSE), who review
+  /// PT / F alerts. Call only inside `build`.
+  bool watchCanReviewFeedback() =>
+      select((AuthBloc b) => b.state.currentUser?.canReviewFeedback ?? false);
 }

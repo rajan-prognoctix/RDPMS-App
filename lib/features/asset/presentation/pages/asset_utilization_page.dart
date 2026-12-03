@@ -1,35 +1,53 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/mock/mock_data.dart';
+import '../../../../core/network/search_filter_request.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_data_table.dart';
 import '../../../../core/widgets/app_dropdown.dart';
+import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/common_widgets.dart';
 import '../../../../core/widgets/filter_bar.dart';
+import '../../../../injection_container.dart';
+import '../../domain/entities/asset_utilization.dart';
+import '../bloc/asset_utilization_bloc.dart';
 
-/// Asset Utilization (Annex E §11.2): number of operations for the selected duration.
-class AssetUtilizationPage extends StatefulWidget {
+/// Asset Utilization (Annex E §11.2): number of operations for the selected
+/// duration (J02).
+class AssetUtilizationPage extends StatelessWidget {
   const AssetUtilizationPage({super.key});
 
   @override
-  State<AssetUtilizationPage> createState() => _AssetUtilizationPageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => sl<AssetUtilizationBloc>(),
+      child: const _AssetUtilizationView(),
+    );
+  }
 }
 
-class _AssetUtilizationPageState extends State<AssetUtilizationPage> {
-  LocationFilter _location = const LocationFilter();
+class _AssetUtilizationView extends StatefulWidget {
+  const _AssetUtilizationView();
+
+  @override
+  State<_AssetUtilizationView> createState() => _AssetUtilizationViewState();
+}
+
+class _AssetUtilizationViewState extends State<_AssetUtilizationView> {
   DateTimeRange _range = defaultRange(30);
   String _view = 'Table';
 
+  void _search(LocationFilter location) {
+    context.read<AssetUtilizationBloc>().add(AssetUtilizationRequested(
+          SearchFilterRequest.fromLocation(location, from: _range.start, to: _range.end),
+        ));
+  }
+
   @override
   Widget build(BuildContext context) {
-    final assets =
-        MockData.assets
-            .where((a) => a.operations > 0)
-            .where((a) => _location.matches(zc: a.zc, dc: a.dc, sc: a.sc))
-            .toList()
-          ..sort((a, b) => b.operations.compareTo(a.operations));
-    final maxOps = assets.isEmpty ? 1 : assets.first.operations;
+    final state = context.watch<AssetUtilizationBloc>().state;
+    final rows = state.rows;
 
     return SafeArea(
       top: false,
@@ -49,7 +67,7 @@ class _AssetUtilizationPageState extends State<AssetUtilizationPage> {
                   onChanged: (v) => setState(() => _view = v),
                 ),
               ],
-              onSearch: (l) => setState(() => _location = l),
+              onSearch: _search,
             ),
             Padding(
               padding: AppSpacing.screenPadding,
@@ -60,7 +78,10 @@ class _AssetUtilizationPageState extends State<AssetUtilizationPage> {
                     'Number of operations',
                     trailing: DownloadButton(),
                   ),
-                  if (_view == 'Table')
+                  if (rows == null && state.loading) const AppLoader(),
+                  if (rows == null && !state.loading)
+                    EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
+                  if (rows != null && _view == 'Table')
                     AppDataTable(
                       columns: const [
                         'Zone',
@@ -70,70 +91,74 @@ class _AssetUtilizationPageState extends State<AssetUtilizationPage> {
                         'Asset No.',
                         'Operations',
                       ],
-                      rows: assets
-                          .map(
-                            (a) => <Object>[
-                              a.zc,
-                              a.dc,
-                              a.sc,
-                              a.assetTypeCode,
-                              a.assetNumberCode,
-                              a.operations,
-                            ],
-                          )
+                      rows: rows
+                          .map((r) => <Object>[
+                                r.zone,
+                                r.division,
+                                r.station,
+                                r.assetTypeName,
+                                r.assetNumber,
+                                r.operations,
+                              ])
                           .toList(),
-                    )
-                  else
-                    Card(
-                      child: Padding(
-                        padding: AppSpacing.cardPadding,
-                        child: Column(
-                          children: assets
-                              .map(
-                                (a) => Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 4,
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      SizedBox(
-                                        width: 90,
-                                        child: Text(
-                                          '${a.sc} ${a.assetNumberCode}',
-                                          style: const TextStyle(fontSize: 12),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: LinearProgressIndicator(
-                                          value: a.operations / maxOps,
-                                          minHeight: 14,
-                                          color: AppColors.primary,
-                                          backgroundColor:
-                                              AppColors.surfaceMuted,
-                                          borderRadius: BorderRadius.circular(
-                                            4,
-                                          ),
-                                        ),
-                                      ),
-                                      SizedBox(
-                                        width: 40,
-                                        child: Text(
-                                          '${a.operations}',
-                                          textAlign: TextAlign.end,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              )
-                              .toList(),
-                        ),
-                      ),
                     ),
+                  if (rows != null && _view == 'Bar') _OperationsBars(rows: rows),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Bar view: one bar per asset, scaled to the busiest asset.
+class _OperationsBars extends StatelessWidget {
+  final List<AssetUtilization> rows;
+  const _OperationsBars({required this.rows});
+
+  @override
+  Widget build(BuildContext context) {
+    final maxOps = rows.fold<int>(1, (m, r) => r.operations > m ? r.operations : m);
+    return Card(
+      child: Padding(
+        padding: AppSpacing.cardPadding,
+        child: Column(
+          children: rows
+              .map(
+                (r) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 90,
+                        child: Text(
+                          '${r.station} ${r.assetNumber}',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      Expanded(
+                        child: LinearProgressIndicator(
+                          value: r.operations / maxOps,
+                          minHeight: 14,
+                          color: AppColors.primary,
+                          backgroundColor: AppColors.surfaceMuted,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                      ),
+                      SizedBox(
+                        width: 40,
+                        child: Text(
+                          '${r.operations}',
+                          textAlign: TextAlign.end,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+              .toList(),
         ),
       ),
     );

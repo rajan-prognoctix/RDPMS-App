@@ -43,18 +43,23 @@ class AssetGroupCard extends StatelessWidget {
       ],
     );
 
+    // The name always takes two lines of space, so every card has the same height.
+    const titleStyle = TextStyle(fontWeight: FontWeight.w600, fontSize: 14, height: 1.3);
+    final titleHeight = MediaQuery.textScalerOf(context).scale(titleStyle.fontSize!) * titleStyle.height! * 2;
+
     return Card(
       child: Padding(
         padding: AppSpacing.cardPadding,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Text(
-              group.title,
-              style: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
+            SizedBox(
+              height: titleHeight,
+              child: Text(
+                group.title,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: titleStyle,
               ),
             ),
             const SizedBox(height: 5),

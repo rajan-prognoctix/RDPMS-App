@@ -21,7 +21,8 @@ class AuditEvent extends Equatable {
   final String event;
 
   /// "RDPMS App", "Station Gateway PRYJ-01", "IoT LB-3"…
-  final String source;
+  /// Not in the L05 reply yet; null when the server does not send it.
+  final String? source;
 
   /// Device or IP, e.g. "Android · new device", "10.12.4.88".
   final String device;
@@ -31,7 +32,7 @@ class AuditEvent extends Equatable {
     required this.time,
     required this.userId,
     required this.event,
-    required this.source,
+    this.source,
     required this.device,
     required this.result,
   });

@@ -3,7 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/mock/mock_data.dart';
+import '../../../../core/lookups/lookups.dart';
 import '../../../../core/mock/mock_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -15,7 +15,7 @@ import '../../../../core/widgets/gradient_button.dart';
 import '../../../../core/widgets/labeled_field.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../domain/entities/admin_user.dart';
-import '../cubit/admin_cubit.dart';
+import '../bloc/admin_bloc.dart';
 import '../widgets/admin_scope.dart';
 
 /// Create user / Edit user (Admin, §11.6 "assign users"). The fields follow the
@@ -30,8 +30,9 @@ import '../widgets/admin_scope.dart';
 /// | Guest        | Zone, Division (area to view)| Organisation, access valid until   |
 ///
 /// Every user gets an authorised mobile (§11.7) and an email (§11.8: one account
-/// per mobile no / email id). A new user starts as "Device pending" until the
-/// first OTP sign-in links their mobile.
+/// per mobile no / email id). A new user starts as "First sign-in pending"
+/// (L01 NOT_ACTIVATED): the server sends the user ID and a temporary password
+/// by SMS, and the first sign-in makes the account active.
 ///
 /// With [initial] the page edits that user: fields are pre-filled and the
 /// User ID can't change. Changing the mobile number unlinks the device.
@@ -46,7 +47,6 @@ class CreateUserPage extends StatefulWidget {
 
 class _CreateUserPageState extends State<CreateUserPage> {
   static const _designations = <UserRole, List<String>>{
-    UserRole.admin: ['Zonal Admin', 'System Admin'],
     UserRole.headQuarter: ['PCSTE', 'CSTE', 'CSE', 'Dy. CSTE'],
     UserRole.division: ['Sr. DSTE', 'DSTE', 'ASTE', 'Divisional Control'],
     UserRole.station: ['ESM', 'JE/Sig', 'SSE/Sig'],
@@ -67,7 +67,6 @@ class _CreateUserPageState extends State<CreateUserPage> {
   String? _sc;
   bool _nominated = false;
   DateTime? _validUntil;
-  bool _saving = false;
 
   @override
   void didChangeDependencies() {
@@ -76,7 +75,7 @@ class _CreateUserPageState extends State<CreateUserPage> {
     final auth = context.read<AuthBloc>().state;
     _scope = AdminScope.from(
       auth.role,
-      auth.currentUser?.data?.jurisdiction ?? MockData.userJurisdiction,
+      auth.currentUser?.data?.jurisdiction ?? '',
     );
     final initial = widget.initial;
     if (initial == null) {
@@ -141,16 +140,14 @@ class _CreateUserPageState extends State<CreateUserPage> {
     _organisation.clear();
   }
 
-  Zone? get _zone =>
-      MockData.zones.where((z) => z.zc == _scope!.zc).firstOrNull;
+  Zone? get _zone => Lookups.zones.where((z) => z.zc == _scope!.zc).firstOrNull;
 
   List<Division> get _divisions => _zone?.divisions ?? const [];
 
   List<Station> get _stations =>
       _divisions.where((d) => d.dc == _dc).firstOrNull?.stations ?? const [];
 
-  bool get _needsDivision =>
-      _role != UserRole.headQuarter && _role != UserRole.admin;
+  bool get _needsDivision => _role != UserRole.headQuarter;
   bool get _needsStation => _role == UserRole.station;
   bool get _isGuest => _role == UserRole.guest;
   bool get _canBeNominated =>
@@ -168,10 +165,9 @@ class _CreateUserPageState extends State<CreateUserPage> {
     if (picked != null) setState(() => _validUntil = picked);
   }
 
-  Future<void> _submit() async {
+  void _submit() {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
-    setState(() => _saving = true);
     final user = AdminUser(
       userId: _userId.text.trim(),
       name: _name.text.trim(),
@@ -186,17 +182,23 @@ class _CreateUserPageState extends State<CreateUserPage> {
       organisation: _isGuest ? _organisation.text.trim() : null,
       validUntil: _isGuest ? _validUntil : null,
     );
-    final cubit = context.read<AdminCubit>();
-    final error = await (_isEdit ? cubit.update(user) : cubit.create(user));
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (error != null) {
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(error)));
+    context.read<AdminBloc>().add(
+      _isEdit ? AdminUserUpdated(user) : AdminUserCreated(user),
+    );
+  }
+
+  /// Create / Edit finished: back to the Admin page (it shows the toast), or
+  /// the error here.
+  void _onSaved(BuildContext context, AdminState state) {
+    if (state.actionStatus.isSuccess) {
+      context.pop(true);
       return;
     }
-    context.pop(true);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(state.actionError ?? 'Something went wrong')),
+      );
   }
 
   Widget _section(String title, List<Widget> children) => AppCard(
@@ -266,205 +268,220 @@ class _CreateUserPageState extends State<CreateUserPage> {
     final scope = _scope!;
     final role = _role!;
 
-    return SafeArea(
-      top: false,
-      child: Scaffold(
-        appBar: AppBar(title: Text(_isEdit ? 'Edit user' : 'Create user')),
-        bottomNavigationBar: SafeArea(
-          child: Padding(
-            padding: AppSpacing.cardPadding,
-            child: GradientButton(
-              label: _isEdit ? 'Save changes' : 'Create user',
-              leadingIcon: _isEdit
-                  ? Icons.save_outlined
-                  : Icons.person_add_alt_1_outlined,
-              loading: _saving,
-              onPressed: _submit,
+    final saving = context.select((AdminBloc b) => b.state.savingUser);
+
+    return BlocListener<AdminBloc, AdminState>(
+      listenWhen: (prev, next) =>
+          prev.actionStatus != next.actionStatus &&
+          !next.actionStatus.isLoading &&
+          (next.action?.isUserForm ?? false),
+      listener: _onSaved,
+      child: SafeArea(
+        top: false,
+        child: Scaffold(
+          appBar: AppBar(title: Text(_isEdit ? 'Edit user' : 'Create user')),
+          bottomNavigationBar: SafeArea(
+            child: Padding(
+              padding: AppSpacing.cardPadding,
+              child: GradientButton(
+                label: _isEdit ? 'Save changes' : 'Create user',
+                leadingIcon: _isEdit
+                    ? Icons.save_outlined
+                    : Icons.person_add_alt_1_outlined,
+                loading: saving,
+                onPressed: _submit,
+              ),
             ),
           ),
-        ),
-        body: Form(
-          key: _formKey,
-          child: ListView(
-            padding: AppSpacing.screenPadding,
-            children: [
-              _section('User level', [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final r in _roles)
-                      ChoiceChip(
-                        label: Text(r.label),
-                        selected: r == role,
-                        onSelected: (_) => setState(() => _setRole(r)),
+          body: Form(
+            key: _formKey,
+            child: ListView(
+              padding: AppSpacing.screenPadding,
+              children: [
+                _section('User level', [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final r in _roles)
+                        ChoiceChip(
+                          label: Text(r.label),
+                          selected: r == role,
+                          onSelected: (_) => setState(() => _setRole(r)),
+                        ),
+                    ],
+                  ),
+                  Text(
+                    _roleHint(role),
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.4,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
+                ]),
+                _section('User details', [
+                  LabeledField(
+                    label: 'Full name',
+                    child: TextFormField(
+                      controller: _name,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        hintText: 'e.g. A. Singh',
+                      ),
+                      validator: (v) => Validators.required(v, 'Name'),
+                    ),
+                  ),
+                  _isEdit
+                      ? _readOnly('User ID', _userId.text)
+                      : LabeledField(
+                          label: 'User ID',
+                          child: TextFormField(
+                            controller: _userId,
+                            textInputAction: TextInputAction.next,
+                            decoration: InputDecoration(
+                              hintText: _userIdHint(role),
+                            ),
+                            validator: Validators.userId,
+                          ),
+                        ),
+                  _dropdown<String>(
+                    label: 'Designation',
+                    value: _designation,
+                    items: _designationItems,
+                    itemLabel: (d) => d,
+                    onChanged: (v) => setState(() => _designation = v),
+                  ),
+                  LabeledField(
+                    label: 'Authorised mobile number',
+                    child: TextFormField(
+                      controller: _mobile,
+                      keyboardType: TextInputType.phone,
+                      maxLength: 10,
+                      inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        hintText: '10-digit mobile number',
+                        counterText: '',
+                        prefixIcon: Icon(Icons.phone_android_outlined),
+                      ),
+                      validator: Validators.mobile,
+                    ),
+                  ),
+                  LabeledField(
+                    label: 'Email',
+                    child: TextFormField(
+                      controller: _email,
+                      keyboardType: TextInputType.emailAddress,
+                      textInputAction: TextInputAction.next,
+                      decoration: const InputDecoration(
+                        hintText: 'name@example.com',
+                        prefixIcon: Icon(Icons.mail_outline),
+                      ),
+                      validator: Validators.email,
+                    ),
+                  ),
+                ]),
+                _section(
+                  _isGuest ? 'Area the guest can monitor' : 'Jurisdiction',
+                  [
+                    _readOnly(
+                      'Zone',
+                      '${scope.zc}${_zone != null ? ' – ${_zone!.name}' : ''}',
+                    ),
+                    if (_needsDivision)
+                      scope.dc != null
+                          ? _readOnly('Division', scope.dc!)
+                          : _dropdown<Division>(
+                              label: 'Division',
+                              value: _divisions
+                                  .where((d) => d.dc == _dc)
+                                  .firstOrNull,
+                              items: _divisions,
+                              itemLabel: (d) => '${d.dc} – ${d.name}',
+                              onChanged: (d) => setState(() {
+                                _dc = d?.dc;
+                                _sc = null;
+                              }),
+                            ),
+                    if (_needsStation)
+                      _dropdown<Station>(
+                        label: 'Station',
+                        value: _stations.where((s) => s.sc == _sc).firstOrNull,
+                        items: _stations,
+                        itemLabel: (s) => '${s.sc} – ${s.name}',
+                        onChanged: (s) => setState(() => _sc = s?.sc),
                       ),
                   ],
                 ),
+                if (_isGuest)
+                  _section('Guest access', [
+                    LabeledField(
+                      label: 'Organisation',
+                      child: TextFormField(
+                        controller: _organisation,
+                        textInputAction: TextInputAction.done,
+                        decoration: const InputDecoration(
+                          hintText: 'e.g. RDSO',
+                        ),
+                        validator: (v) =>
+                            Validators.required(v, 'Organisation'),
+                      ),
+                    ),
+                    LabeledField(
+                      label: 'Access valid until (optional)',
+                      child: OutlinedButton.icon(
+                        onPressed: _pickValidUntil,
+                        icon: const Icon(Icons.event_outlined),
+                        label: Text(
+                          _validUntil == null
+                              ? 'No end date'
+                              : DateFormats.date(_validUntil!),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          alignment: Alignment.centerLeft,
+                          minimumSize: const Size.fromHeight(48),
+                        ),
+                      ),
+                    ),
+                    const Text(
+                      'Guests get limited monitoring only: live pages, no reports and no actions (§11.6).',
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: AppColors.textMuted,
+                      ),
+                    ),
+                  ]),
+                if (_canBeNominated)
+                  AppCard(
+                    margin: const EdgeInsets.only(bottom: 12),
+                    child: SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: _nominated,
+                      onChanged: (v) => setState(() => _nominated = v),
+                      title: const Text('Nominated for Actual Failure entry'),
+                      subtitle: const Text(
+                        'Can enter actual signal failures on the Performance page (Annex E §12).',
+                        style: TextStyle(fontSize: 13),
+                      ),
+                    ),
+                  ),
                 Text(
-                  _roleHint(role),
+                  _isEdit
+                      ? 'Changing the authorised mobile number unlinks the current device: the user '
+                            'must sign in again with OTP and the device needs approval (§11.7).'
+                      : 'The User ID and a temporary password are sent by SMS to the authorised mobile. '
+                            'The user starts as "First sign-in pending" until the first sign-in with OTP (§11.7). '
+                            'One mobile and one desktop per user (§11.8).',
                   style: const TextStyle(
                     fontSize: 13,
                     height: 1.4,
                     color: AppColors.textMuted,
                   ),
                 ),
-              ]),
-              _section('User details', [
-                LabeledField(
-                  label: 'Full name',
-                  child: TextFormField(
-                    controller: _name,
-                    textCapitalization: TextCapitalization.words,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      hintText: 'e.g. A. Singh',
-                    ),
-                    validator: (v) => Validators.required(v, 'Name'),
-                  ),
-                ),
-                _isEdit
-                    ? _readOnly('User ID', _userId.text)
-                    : LabeledField(
-                        label: 'User ID',
-                        child: TextFormField(
-                          controller: _userId,
-                          textInputAction: TextInputAction.next,
-                          decoration: InputDecoration(
-                            hintText: _userIdHint(role),
-                          ),
-                          validator: Validators.userId,
-                        ),
-                      ),
-                _dropdown<String>(
-                  label: 'Designation',
-                  value: _designation,
-                  items: _designationItems,
-                  itemLabel: (d) => d,
-                  onChanged: (v) => setState(() => _designation = v),
-                ),
-                LabeledField(
-                  label: 'Authorised mobile number',
-                  child: TextFormField(
-                    controller: _mobile,
-                    keyboardType: TextInputType.phone,
-                    maxLength: 10,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      hintText: '10-digit mobile number',
-                      counterText: '',
-                      prefixIcon: Icon(Icons.phone_android_outlined),
-                    ),
-                    validator: Validators.mobile,
-                  ),
-                ),
-                LabeledField(
-                  label: 'Email',
-                  child: TextFormField(
-                    controller: _email,
-                    keyboardType: TextInputType.emailAddress,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      hintText: 'name@example.com',
-                      prefixIcon: Icon(Icons.mail_outline),
-                    ),
-                    validator: Validators.email,
-                  ),
-                ),
-              ]),
-              _section(
-                _isGuest ? 'Area the guest can monitor' : 'Jurisdiction',
-                [
-                  _readOnly(
-                    'Zone',
-                    '${scope.zc}${_zone != null ? ' – ${_zone!.name}' : ''}',
-                  ),
-                  if (_needsDivision)
-                    scope.dc != null
-                        ? _readOnly('Division', scope.dc!)
-                        : _dropdown<Division>(
-                            label: 'Division',
-                            value: _divisions
-                                .where((d) => d.dc == _dc)
-                                .firstOrNull,
-                            items: _divisions,
-                            itemLabel: (d) => '${d.dc} – ${d.name}',
-                            onChanged: (d) => setState(() {
-                              _dc = d?.dc;
-                              _sc = null;
-                            }),
-                          ),
-                  if (_needsStation)
-                    _dropdown<Station>(
-                      label: 'Station',
-                      value: _stations.where((s) => s.sc == _sc).firstOrNull,
-                      items: _stations,
-                      itemLabel: (s) => '${s.sc} – ${s.name}',
-                      onChanged: (s) => setState(() => _sc = s?.sc),
-                    ),
-                ],
-              ),
-              if (_isGuest)
-                _section('Guest access', [
-                  LabeledField(
-                    label: 'Organisation',
-                    child: TextFormField(
-                      controller: _organisation,
-                      textInputAction: TextInputAction.done,
-                      decoration: const InputDecoration(hintText: 'e.g. RDSO'),
-                      validator: (v) => Validators.required(v, 'Organisation'),
-                    ),
-                  ),
-                  LabeledField(
-                    label: 'Access valid until (optional)',
-                    child: OutlinedButton.icon(
-                      onPressed: _pickValidUntil,
-                      icon: const Icon(Icons.event_outlined),
-                      label: Text(
-                        _validUntil == null
-                            ? 'No end date'
-                            : DateFormats.date(_validUntil!),
-                      ),
-                      style: OutlinedButton.styleFrom(
-                        alignment: Alignment.centerLeft,
-                        minimumSize: const Size.fromHeight(48),
-                      ),
-                    ),
-                  ),
-                  const Text(
-                    'Guests get limited monitoring only: live pages, no reports and no actions (§11.6).',
-                    style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-                  ),
-                ]),
-              if (_canBeNominated)
-                AppCard(
-                  margin: const EdgeInsets.only(bottom: 12),
-                  child: SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _nominated,
-                    onChanged: (v) => setState(() => _nominated = v),
-                    title: const Text('Nominated for Actual Failure entry'),
-                    subtitle: const Text(
-                      'Can enter actual signal failures on the Performance page (Annex E §12).',
-                      style: TextStyle(fontSize: 13),
-                    ),
-                  ),
-                ),
-              Text(
-                _isEdit
-                    ? 'Changing the authorised mobile number unlinks the current device: the user '
-                          'must sign in again with OTP and the device needs approval (§11.7).'
-                    : 'The user signs in with this User ID and an OTP sent to the authorised mobile. '
-                          'The first sign-in links their mobile device (§11.7), so the user starts as '
-                          '"Device pending". One mobile and one desktop per user (§11.8).',
-                style: const TextStyle(
-                  fontSize: 13,
-                  height: 1.4,
-                  color: AppColors.textMuted,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -472,7 +489,6 @@ class _CreateUserPageState extends State<CreateUserPage> {
   }
 
   static String _roleHint(UserRole role) => switch (role) {
-    UserRole.admin => 'Zone level. Manages users (create, edit, disable, approve devices), monitors and generates reports. No control functions.',
     UserRole.headQuarter => 'Zone level. Monitors, generates reports and assigns users. No control functions.',
     UserRole.division => 'Division level. Monitors, generates reports and assigns users. No control functions.',
     UserRole.station => 'Station level. Acknowledges alerts, gives T/PT/F/M feedback and uses maintenance mode. Cannot assign users.',
@@ -481,7 +497,6 @@ class _CreateUserPageState extends State<CreateUserPage> {
   };
 
   static String _userIdHint(UserRole role) => switch (role) {
-    UserRole.admin => 'e.g. admin.ncr',
     UserRole.headQuarter => 'e.g. cste.ncr',
     UserRole.division => 'e.g. dste.pyrj',
     UserRole.station => 'e.g. esm.pryj.2',

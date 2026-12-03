@@ -1,77 +1,96 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/mock/mock_data.dart';
+import '../../../../core/auth/jurisdiction.dart';
 import '../../../../core/mock/mock_models.dart';
+import '../../../../core/network/search_filter_request.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/date_formats.dart';
-import '../../../../core/widgets/app_dropdown.dart';
+import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/common_widgets.dart';
-import '../../../../core/widgets/filter_bar.dart';
+import '../../../../core/widgets/filter_fields.dart';
+import '../../../../core/widgets/search_filter.dart';
+import '../../../../core/widgets/search_filter_sheet.dart';
 import '../../../../core/widgets/status_badge.dart';
+import '../../../../injection_container.dart';
+import '../bloc/alert_history_bloc.dart';
 
-/// Alert History (Annex E §7.2): all alerts for selected duration & fields.
-class AlertHistoryTab extends StatefulWidget {
+/// Alert History (Annex E §7.2): all alerts for selected duration & fields (D05).
+class AlertHistoryTab extends StatelessWidget {
   const AlertHistoryTab({super.key});
 
   @override
-  State<AlertHistoryTab> createState() => _AlertHistoryTabState();
+  Widget build(BuildContext context) {
+    final start = SearchFilter.start(Jurisdiction.of(context), days: 30);
+    return BlocProvider(
+      create: (_) => sl<AlertHistoryBloc>()..add(AlertHistoryRequested(SearchFilterRequest.fromFilter(start))),
+      child: _AlertHistoryView(start: start),
+    );
+  }
 }
 
-class _AlertHistoryTabState extends State<AlertHistoryTab> {
-  LocationFilter _location = const LocationFilter();
-  DateTimeRange _range = defaultRange(30);
-  AlertType? _type;
-  AlertFeedback? _feedback;
-  AlertType? _appliedType;
-  AlertFeedback? _appliedFeedback;
+class _AlertHistoryView extends StatefulWidget {
+  /// The user's starting filter (last 30 days).
+  final SearchFilter start;
+  const _AlertHistoryView({required this.start});
+
+  @override
+  State<_AlertHistoryView> createState() => _AlertHistoryViewState();
+}
+
+class _AlertHistoryViewState extends State<_AlertHistoryView> {
+  /// Applied on Search; null = [_AlertHistoryView.start].
+  SearchFilter? _filter;
+
+  /// Filters of Alert History (Annex E p.168, design W05): Alert type, Asset
+  /// type, Asset number, Cause, Alert status, Alert feedback, From / To.
+  static final _fields = [
+    FilterFields.alertType(),
+    FilterFields.assetType(),
+    FilterFields.assetNumber(),
+    FilterFields.cause(),
+    FilterFields.alertStatus(),
+    FilterFields.feedback(),
+  ];
+
+  void _search(SearchFilter filter) {
+    setState(() => _filter = filter);
+    context.read<AlertHistoryBloc>().add(AlertHistoryRequested(SearchFilterRequest.fromFilter(filter)));
+  }
 
   @override
   Widget build(BuildContext context) {
-    final alerts = MockData.alerts
-        .where((a) => _location.matches(zc: a.zc, dc: a.dc, sc: a.sc))
-        .where((a) => _appliedType == null || a.type == _appliedType)
-        .where((a) => _appliedFeedback == null || a.feedback == _appliedFeedback)
-        .where((a) => !a.incidence.isBefore(_range.start))
-        .toList()
-      ..sort((a, b) => b.incidence.compareTo(a.incidence));
+    final state = context.watch<AlertHistoryBloc>().state;
+    // Newest first, as sent by the server.
+    final alerts = state.alerts?.map((a) => a.toAlert()).toList();
 
     return ListView(
       children: [
-        FilterBar(
-          extraFilters: [
-            AppDropdown<AlertType>(
-              label: 'Alert type',
-              value: _type,
-              items: AlertType.values,
-              itemLabel: (t) => t.code,
-              onChanged: (v) => setState(() => _type = v),
-            ),
-            AppDropdown<AlertFeedback>(
-              label: 'Feedback',
-              value: _feedback,
-              items: AlertFeedback.values,
-              itemLabel: (f) => f.code,
-              onChanged: (v) => setState(() => _feedback = v),
-            ),
-            DateRangeButton(range: _range, onChanged: (r) => setState(() => _range = r)),
-          ],
-          onSearch: (loc) => setState(() {
-            _location = loc;
-            _appliedType = _type;
-            _appliedFeedback = _feedback;
-          }),
+        SearchFilterBar(
+          filter: _filter ?? widget.start,
+          reset: widget.start,
+          fields: _fields,
+          onSearch: _search,
         ),
         Padding(
           padding: AppSpacing.screenPadding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              SectionTitle('${alerts.length} alerts', trailing: const DownloadButton()),
-              if (alerts.isEmpty) const EmptyState('No alerts in this period'),
-              ...alerts.map((a) => _HistoryTile(alert: a)),
+              if (alerts == null && state.loading) const AppLoader(),
+              if (alerts == null && !state.loading)
+                EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
+              if (alerts != null) ...[
+                SectionTitle(
+                  '${alerts.length} alerts',
+                  trailing: const DownloadButton(),
+                ),
+                if (alerts.isEmpty) const EmptyState('No alerts in this period'),
+                ...alerts.map((a) => _HistoryTile(alert: a)),
+              ],
             ],
           ),
         ),
@@ -101,30 +120,50 @@ class _HistoryTile extends StatelessWidget {
               Row(
                 children: [
                   Expanded(
-                    child: Text('${a.zc} / ${a.dc} / ${a.sc}  ·  ${a.assetNumberCode}',
-                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                    child: Text(
+                      '${a.zc} / ${a.dc} / ${a.sc}  ·  ${a.assetNumberCode}',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
                   StatusBadge(text: a.type.code, color: alertTypeColor(a.type)),
                 ],
               ),
               const SizedBox(height: 4),
-              Text(a.causeCode, style: TextStyle(color: alertTypeColor(a.type), fontWeight: FontWeight.w600)),
+              Text(
+                a.causeCode,
+                style: TextStyle(
+                  color: alertTypeColor(a.type),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 16,
                 runSpacing: 4,
                 children: [
                   _kv('Incidence', DateFormats.dateTime(a.incidence)),
-                  _kv('Rectified', a.rectification == null ? '-----' : DateFormats.dateTime(a.rectification!)),
+                  _kv(
+                    'Rectified',
+                    a.rectification == null
+                        ? '-----'
+                        : DateFormats.dateTime(a.rectification!),
+                  ),
                   _kv('Duration', DateFormats.duration(a.duration)),
                   _kv('Status', a.status.code),
-                  _kv('Feedback', a.feedback?.code ?? '---'),
-                  if (cleared) _kv('Maintainer', '${a.maintainerName} (${a.maintainerDesignation})'),
+                  _kv('Feedback', a.effectiveFeedback?.code ?? '---'),
+                  if (cleared && a.maintainerName != null)
+                    _kv(
+                      'Maintainer',
+                      '${a.maintainerName}${a.maintainerDesignation == null ? '' : ' (${a.maintainerDesignation})'}',
+                    ),
                 ],
               ),
               if (a.remarks != null) ...[
                 const SizedBox(height: 6),
-                Text('Remarks: ${a.remarks}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                Text(
+                  'Remarks: ${a.remarks}',
+                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                ),
               ],
             ],
           ),
@@ -134,12 +173,18 @@ class _HistoryTile extends StatelessWidget {
   }
 
   Widget _kv(String k, String v) => RichText(
-        text: TextSpan(
-          style: const TextStyle(fontSize: 12, color: Colors.black87),
-          children: [
-            TextSpan(text: '$k: ', style: const TextStyle(color: AppColors.neutral)),
-            TextSpan(text: v, style: const TextStyle(fontWeight: FontWeight.w500)),
-          ],
+    text: TextSpan(
+      style: const TextStyle(fontSize: 12, color: Colors.black87),
+      children: [
+        TextSpan(
+          text: '$k: ',
+          style: const TextStyle(color: AppColors.neutral),
         ),
-      );
+        TextSpan(
+          text: v,
+          style: const TextStyle(fontWeight: FontWeight.w500),
+        ),
+      ],
+    ),
+  );
 }

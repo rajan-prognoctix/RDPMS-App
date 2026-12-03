@@ -12,5 +12,6 @@ class GetCurrentUser implements UseCase<User?, NoParams> {
   GetCurrentUser(this.repository);
 
   @override
-  Future<Either<Failure, User?>> call(NoParams params) => repository.getCurrentUser();
+  Future<Either<Failure, User?>> call(NoParams params) =>
+      repository.getCurrentUser();
 }

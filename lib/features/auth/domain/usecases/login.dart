@@ -1,38 +1,27 @@
 import 'package:equatable/equatable.dart';
 import 'package:fpdart/fpdart.dart';
-import 'package:rdpms_app/features/auth/data/models/login_request_model.dart';
 
 import '../../../../core/error/failures.dart';
 import '../../../../core/usecase/usecase.dart';
-import '../entities/user.dart';
+import '../../data/models/login_response_model.dart';
 import '../repositories/auth_repository.dart';
 
-class Login implements UseCase<User, LoginParams> {
+/// A01 — sign in with user ID + password. The reply says whether the user is
+/// signed in (known phone), needs an OTP (new phone) or must set a password.
+class Login implements UseCase<LoginResponseModel, LoginParams> {
   final AuthRepository repository;
-
   Login(this.repository);
 
   @override
-  Future<Either<Failure, User>> call(LoginParams params) async {
-    final apiRequest = LoginRequestModel(
-      userId: params.userId,
-      password: params.password,
-      deviceId: params.deviceId,
-      deviceType: params.deviceType,
-    );
-
-    return await repository.login(request: apiRequest);
-  }
+  Future<Either<Failure, LoginResponseModel>> call(LoginParams params) =>
+      repository.login(userId: params.userId, password: params.password);
 }
-
 
 class LoginParams extends Equatable {
   final String userId;
   final String password;
-  final String deviceId;
-  final String deviceType;
-  const LoginParams({required this.userId, required this.password, required this.deviceId, required this.deviceType});
+  const LoginParams({required this.userId, required this.password});
 
   @override
-  List<Object?> get props => [userId, password, deviceId, deviceType];
+  List<Object?> get props => [userId, password];
 }

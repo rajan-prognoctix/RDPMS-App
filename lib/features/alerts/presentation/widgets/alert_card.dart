@@ -7,14 +7,15 @@ import '../../../../core/utils/date_formats.dart';
 import '../../../../core/widgets/status_badge.dart';
 
 /// Live alert card (Annex G "Alert Live"): station + asset, date & time, cause_code,
-/// Failure/Predictive badge and round buttons Ack · T · PT · F · M · Remark.
+/// Failure/Predictive badge, an Ack pill and round buttons T · PT · F · M
+/// (remarks are entered in the feedback sheet; no separate Remark button).
 class AlertCard extends StatelessWidget {
   final RdpmsAlert alert;
   final VoidCallback onTap;
   final VoidCallback onAck;
   final ValueChanged<AlertFeedback?> onFeedback;
 
-  /// Show Ack · T · PT · F · M · Remark. Only Station users have these control
+  /// Show Ack and T · PT · F · M. Only Station users have these control
   /// functions (§11.6); others see the alert read-only.
   final bool showActions;
 
@@ -69,23 +70,32 @@ class AlertCard extends StatelessWidget {
                 alert.causeCode,
                 style: TextStyle(fontWeight: FontWeight.w600, color: color),
               ),
+              if (alert.isEscalated || alert.nextEscalation != null) ...[
+                const SizedBox(height: 8),
+                EscalationPill(alert: alert),
+              ],
               if (showActions) ...[
-                const SizedBox(height: 10),
+                const SizedBox(height: 12),
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _RoundButton(
-                      label: 'Ack',
-                      icon: alert.acknowledged ? Icons.check : null,
-                      active: alert.acknowledged,
-                      onTap: onAck,
+                    _AckButton(acknowledged: alert.acknowledged, onTap: onAck),
+                    Container(
+                      width: 1,
+                      height: 32,
+                      margin: const EdgeInsets.symmetric(horizontal: 10),
+                      color: AppColors.border,
                     ),
-                    for (final f in AlertFeedback.values)
-                      _RoundButton(label: f.code, onTap: () => onFeedback(f)),
-                    _RoundButton(
-                      label: 'Remark',
-                      icon: Icons.edit_note,
-                      onTap: () => onFeedback(null),
+                    Expanded(
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          for (final f in AlertFeedback.values)
+                            _FeedbackButton(
+                              feedback: f,
+                              onTap: () => onFeedback(f),
+                            ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -98,60 +108,194 @@ class AlertCard extends StatelessWidget {
   }
 }
 
-class _RoundButton extends StatelessWidget {
-  final String label;
-  final IconData? icon;
-  final bool active;
+/// Ack: a pill, unlike the round feedback buttons. Filled primary until the
+/// alert is acknowledged, then a green "Acked" label that can't be pressed again.
+class _AckButton extends StatelessWidget {
+  final bool acknowledged;
   final VoidCallback onTap;
 
-  const _RoundButton({
-    required this.label,
-    this.icon,
-    this.active = false,
-    required this.onTap,
-  });
+  const _AckButton({required this.acknowledged, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Material(
-          shape: CircleBorder(
-            side: BorderSide(
-              color: active ? AppColors.healthy : AppColors.border,
-            ),
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(22),
+      side: acknowledged
+          ? const BorderSide(color: AppColors.healthy)
+          : BorderSide.none,
+    );
+    return Material(
+      shape: shape,
+      color: acknowledged ? AppColors.healthySoft : AppColors.primary,
+      child: InkWell(
+        customBorder: shape,
+        onTap: acknowledged ? null : onTap,
+        child: Container(
+          height: 42,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          alignment: Alignment.center,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                acknowledged ? Icons.check_circle : Icons.check,
+                size: 18,
+                color: acknowledged ? AppColors.healthy : Colors.white,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                acknowledged ? 'Acked' : 'Ack',
+                style: TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  color: acknowledged ? AppColors.healthy : Colors.white,
+                ),
+              ),
+            ],
           ),
-          color: active
-              ? AppColors.healthy.withValues(alpha: 0.1)
-              : Colors.white,
-          child: InkWell(
-            customBorder: const CircleBorder(),
-            onTap: onTap,
-            child: SizedBox(
-              width: 42,
-              height: 42,
-              child: Center(
-                child: icon != null
-                    ? Icon(
-                        icon,
-                        size: 20,
-                        color: active ? AppColors.healthy : Colors.black87,
-                      )
-                    : Text(
-                        label,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Round outlined T / PT / F / M button (Annex G Alert Live).
+class _FeedbackButton extends StatelessWidget {
+  final AlertFeedback feedback;
+  final VoidCallback onTap;
+
+  const _FeedbackButton({required this.feedback, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: feedback.label,
+      child: Material(
+        shape: const CircleBorder(
+          side: BorderSide(color: AppColors.chipBorder),
+        ),
+        color: Colors.white,
+        child: InkWell(
+          customBorder: const CircleBorder(),
+          onTap: onTap,
+          child: SizedBox(
+            width: 42,
+            height: 42,
+            child: Center(
+              child: Text(
+                feedback.code,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w700,
+                  fontSize: 14,
+                  color: AppColors.textMain,
+                ),
               ),
             ),
           ),
         ),
-        const SizedBox(height: 2),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 10, color: Colors.black54),
-        ),
-      ],
+      ),
+    );
+  }
+}
+
+/// Escalation on the alert card (Annex D §13.3): every higher authority the
+/// alert has already been pushed to, with the time, and the next one due if
+/// feedback is still not given. Hidden when there is nothing to show.
+class EscalationPill extends StatelessWidget {
+  final RdpmsAlert alert;
+
+  const EscalationPill({super.key, required this.alert});
+
+  static String _when(DateTime d) {
+    final now = DateTime.now();
+    final sameDay =
+        d.year == now.year && d.month == now.month && d.day == now.day;
+    return sameDay ? DateFormats.time(d) : DateFormats.dateTime(d);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final sent = alert.escalations;
+    final next = alert.nextEscalation;
+    if (sent.isEmpty && next == null) return const SizedBox.shrink();
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: sent.isEmpty ? AppColors.neutralSoft : AppColors.predictiveSoft,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.trending_up,
+                size: 16,
+                color: sent.isEmpty
+                    ? AppColors.textMuted
+                    : AppColors.predictiveText,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                sent.isEmpty ? 'Not escalated yet' : 'Escalated to',
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: sent.isEmpty
+                      ? AppColors.textMuted
+                      : AppColors.predictiveText,
+                ),
+              ),
+            ],
+          ),
+          if (sent.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final e in sent)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: AppColors.predictive),
+                    ),
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          TextSpan(
+                            text: e.level,
+                            style: const TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          TextSpan(text: '  ${_when(e.sentAt)}'),
+                        ],
+                      ),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.predictiveText,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+          if (next != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Next: ${next.level} at ${_when(next.sentAt)} if feedback is not given',
+              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

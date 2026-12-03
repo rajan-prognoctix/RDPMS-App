@@ -104,6 +104,18 @@ class RdpmsAlert {
   String? maintainerMobile;
   bool acknowledged;
 
+  // PT / F review (Annex D §6.1–6.2, §7): vendor remark, then JE/SSE final feedback.
+  String? vendorRemarks;
+  DateTime? vendorRemarksTime;
+
+  /// Vendor who gave the remark — the RDPMS Application vendor (`vcn`, Annex A ¶16).
+  String? vendorName;
+  AlertFeedback? finalFeedback;
+  String? finalRemarks;
+  String? reviewerName;
+  String? reviewerDesignation;
+  DateTime? reviewTime;
+
   RdpmsAlert({
     required this.id,
     required this.zc,
@@ -124,9 +136,101 @@ class RdpmsAlert {
     this.maintainerDesignation,
     this.maintainerMobile,
     this.acknowledged = false,
+    this.vendorRemarks,
+    this.vendorRemarksTime,
+    this.vendorName,
+    this.finalFeedback,
+    this.finalRemarks,
+    this.reviewerName,
+    this.reviewerDesignation,
+    this.reviewTime,
   });
 
+  /// When escalation stops: feedback with remarks given (Annex D §13.3), or
+  /// the alert cleared; otherwise it is still running.
+  DateTime get _escalationStop => feedbackTime ?? rectification ?? DateTime.now();
+
+  /// Higher authorities this alert has already been pushed to (Annex D §13.3),
+  /// oldest first. The backend will send these, applying the delays set in
+  /// Admin → Configuration (§17 #8–#9). Until then they are worked out from
+  /// [escalationSchedule] (hard-coded).
+  List<AlertEscalation> get escalations {
+    final stop = _escalationStop;
+    return [
+      for (final s in escalationSchedule)
+        if (!incidence.add(s.after).isAfter(stop))
+          AlertEscalation(level: s.level, sentAt: incidence.add(s.after)),
+    ];
+  }
+
+  /// Next authority the alert will go to if no feedback is given, or null
+  /// when escalation has stopped or every level has been reached.
+  AlertEscalation? get nextEscalation {
+    if (status == AlertStatus.cleared || feedback != null) return null;
+    final now = DateTime.now();
+    for (final s in escalationSchedule) {
+      final at = incidence.add(s.after);
+      if (at.isAfter(now)) return AlertEscalation(level: s.level, sentAt: at);
+    }
+    return null;
+  }
+
+  bool get isEscalated => escalations.isNotEmpty;
+
+  /// "JE/SE · SSE".
+  String get escalatedToText => escalations.map((e) => e.level).join(' · ');
+
   Duration get duration => (rectification ?? DateTime.now()).difference(incidence);
+
+  /// Feedback that counts: JE/SSE's final feedback once given, else the
+  /// maintainer's (Annex D §6, §8).
+  AlertFeedback? get effectiveFeedback => finalFeedback ?? feedback;
+
+  /// Maintainer gave PT or F, so the alert goes to vendor and JE/SSE review.
+  bool get needsReview => feedback == AlertFeedback.pt || feedback == AlertFeedback.f;
+
+  /// Where this alert is in the PT / F review, or null if it doesn't need one.
+  ReviewStage? get reviewStage {
+    if (!needsReview) return null;
+    if (finalFeedback != null) return ReviewStage.closed;
+    if (vendorRemarks == null) return ReviewStage.awaitingVendor;
+    return ReviewStage.awaitingReview;
+  }
+}
+
+/// One push of an alert to a higher authority (Annex D §13.3): JE/SE, SSE,
+/// ASTE/DSTE or Higher officer (§17 #14, #19).
+class AlertEscalation {
+  final String level;
+  final DateTime sentAt;
+
+  const AlertEscalation({required this.level, required this.sentAt});
+}
+
+/// One step of the escalation chain: push to [level] [after] the alert.
+class EscalationStep {
+  final String level;
+  final Duration after;
+  const EscalationStep(this.level, this.after);
+}
+
+/// Hard-coded escalation chain (Annex D §13.3 indicative values) until the
+/// backend applies the Admin → Configuration values (§17 #8–#9). "Higher
+/// officer" has no default in the spec, so it is left out.
+const escalationSchedule = <EscalationStep>[
+  EscalationStep('JE/SE', Duration(minutes: 30)),
+  EscalationStep('SSE', Duration(hours: 1)),
+  EscalationStep('ASTE/DSTE', Duration(hours: 2)),
+];
+
+/// PT / F review stages (Annex D §6; design W08).
+enum ReviewStage {
+  awaitingVendor('Awaiting vendor'),
+  awaitingReview('Awaiting JE/SSE review'),
+  closed('Closed');
+
+  const ReviewStage(this.label);
+  final String label;
 }
 
 class TelemetryParameter {
@@ -167,6 +271,16 @@ class MaintenanceMode {
     required this.from,
     required this.to,
   });
+
+  /// Same asset with a new period (Annex D §5.3: modify maintenance time).
+  MaintenanceMode copyWith({DateTime? from, DateTime? to}) => MaintenanceMode(
+    id: id,
+    sc: sc,
+    assetTypeCode: assetTypeCode,
+    assetNumberCode: assetNumberCode,
+    from: from ?? this.from,
+    to: to ?? this.to,
+  );
 }
 
 class HealthFault {

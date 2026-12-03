@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/mock/mock_data.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -12,7 +11,7 @@ import '../../../../core/widgets/gradient_button.dart';
 import '../../../../injection_container.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
 import '../../domain/entities/admin_user.dart';
-import '../cubit/admin_cubit.dart';
+import '../bloc/admin_bloc.dart';
 import '../widgets/admin_scope.dart';
 import '../widgets/admin_user_card.dart';
 import '../widgets/audit_log_tab.dart';
@@ -43,7 +42,7 @@ class AdminPage extends StatelessWidget {
       );
     }
     return BlocProvider(
-      create: (_) => sl<AdminCubit>()..load(),
+      create: (_) => sl<AdminBloc>()..add(const AdminRequested()),
       child: const _AdminView(),
     );
   }
@@ -69,26 +68,47 @@ class _AdminViewState extends State<_AdminView> {
     ..hideCurrentSnackBar()
     ..showSnackBar(SnackBar(content: Text(message)));
 
-  Future<void> _approve(AdminUser user) async {
-    final error = await context.read<AdminCubit>().approve(user.userId);
-    if (!mounted) return;
-    _toast(error ?? 'Device approved for ${user.name}');
+  void _approve(AdminUser user) =>
+      context.read<AdminBloc>().add(AdminDeviceApproved(user.userId));
+
+  /// Toasts the result of the commands sent from this page. Create / Edit
+  /// user are handled on their own page (toast below after it pops).
+  void _onAction(BuildContext context, AdminState state) {
+    final action = state.action;
+    if (action == null || action.isUserForm) return;
+    if (state.actionStatus.isFailure) {
+      _toast(state.actionError ?? 'Something went wrong');
+      return;
+    }
+    final name = state.actionUser?.name ?? '';
+    final message = switch (action) {
+      AdminAction.approveDevice => 'Device approved for $name',
+      AdminAction.resetDevice => 'Device reset for $name',
+      AdminAction.disable => '$name disabled',
+      AdminAction.enable => '$name enabled',
+      AdminAction.unlock => '$name unlocked',
+      AdminAction.saveConfig =>
+        'Parameter #${state.actionSetting?.number} saved and logged',
+      // A new audit period shows by itself; only its errors are toasted.
+      AdminAction.loadAudit || AdminAction.create || AdminAction.update => null,
+    };
+    if (message != null) _toast(message);
   }
 
   Future<void> _createUser() async {
     final created = await context.push<bool>(
       RouteNames.adminCreateUser,
-      extra: context.read<AdminCubit>(),
+      extra: context.read<AdminBloc>(),
     );
     if (created == true && mounted) {
-      _toast('User created. Status: Device pending.');
+      _toast('User created. Status: First sign-in pending.');
     }
   }
 
   Future<void> _editUser(AdminUser user) async {
     final saved = await context.push<bool>(
       RouteNames.adminEditUser,
-      extra: (context.read<AdminCubit>(), user),
+      extra: (context.read<AdminBloc>(), user),
     );
     if (saved == true && mounted) _toast('Changes saved for ${user.name}');
   }
@@ -120,16 +140,41 @@ class _AdminViewState extends State<_AdminView> {
       ),
     );
     if (ok != true || !mounted) return;
-    final error = await context.read<AdminCubit>().setDisabled(
-      user.userId,
-      disabled: disable,
+    context.read<AdminBloc>().add(
+      AdminUserDisabledChanged(user.userId, disabled: disable),
     );
-    if (!mounted) return;
-    _toast(error ?? '${user.name} ${disable ? 'disabled' : 'enabled'}');
   }
 
-  /// Actions for [u]: edit / disable only users this admin manages, and never
-  /// their own account.
+  void _unlock(AdminUser user) =>
+      context.read<AdminBloc>().add(AdminUserUnlocked(user.userId));
+
+  Future<void> _resetDevice(AdminUser user) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reset device?'),
+        content: Text(
+          'The phone linked to ${user.name} (${user.userId}) is removed. '
+          'The user signs in again with OTP on the new phone (§11.7).',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    context.read<AdminBloc>().add(AdminDeviceResetRequested(user.userId));
+  }
+
+  /// Actions for [u]: edit / disable / unlock / reset device only for users
+  /// this admin manages, and never disable their own account.
   AdminUserActions _actionsFor(
     AdminUser u,
     AdminScope scope,
@@ -144,6 +189,10 @@ class _AdminViewState extends State<_AdminView> {
       onDetails: () => showAdminUserDetails(context, u, actions),
       onEdit: manageable ? () => _editUser(u) : null,
       onToggleDisabled: manageable && !isMe ? () => _toggleDisabled(u) : null,
+      onUnlock: manageable && u.isLocked ? () => _unlock(u) : null,
+      onResetDevice: manageable && !u.isDisabled && u.mobileDevice != null
+          ? () => _resetDevice(u)
+          : null,
     );
     return actions;
   }
@@ -163,9 +212,9 @@ class _AdminViewState extends State<_AdminView> {
     final user = context.watchUser();
     final scope = AdminScope.from(
       context.watchRole(),
-      user?.data?.jurisdiction ?? MockData.userJurisdiction,
+      user?.data?.jurisdiction ?? '',
     );
-    final state = context.watch<AdminCubit>().state;
+    final state = context.watch<AdminBloc>().state;
     final query = _search.text.trim().toLowerCase();
     final inScope = state.users.where(scope.includes).toList();
     final shown = inScope.where((u) => _matches(u, query)).toList();
@@ -232,41 +281,51 @@ class _AdminViewState extends State<_AdminView> {
       ],
     );
 
-    return DefaultTabController(
-      length: 3,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Admin'),
-          bottom: const TabBar(
-            tabs: [
-              Tab(text: 'Users'),
-              Tab(text: 'Configuration'),
-              Tab(text: 'Audit log'),
-            ],
+    return BlocListener<AdminBloc, AdminState>(
+      listenWhen: (prev, next) =>
+          prev.actionStatus != next.actionStatus &&
+          !next.actionStatus.isLoading,
+      listener: _onAction,
+      child: DefaultTabController(
+        length: 3,
+        child: Scaffold(
+          appBar: AppBar(
+            title: const Text('Admin'),
+            bottom: const TabBar(
+              tabs: [
+                Tab(text: 'Users'),
+                Tab(text: 'Configuration'),
+                Tab(text: 'Audit log'),
+              ],
+            ),
           ),
-        ),
-        body: state.loading
-            ? const AppLoader()
-            : TabBarView(
-                children: [
-                  usersTab,
-                  SafeArea(
-                    top: false,
-                    child: ConfigTab(
-                      settings: state.settings,
-                      canEdit: scope.canEditConfig,
-                      onSave: (s) => context.read<AdminCubit>().saveSetting(
-                        s,
-                        changedBy: user?.data?.userId ?? 'admin',
+          body: state.loading
+              ? const AppLoader()
+              : TabBarView(
+                  children: [
+                    usersTab,
+                    SafeArea(
+                      top: false,
+                      child: ConfigTab(
+                        settings: state.settings,
+                        canEdit: scope.canEditConfig,
+                        onSave: (s) =>
+                            context.read<AdminBloc>().add(AdminConfigSaved(s)),
                       ),
                     ),
-                  ),
-                  SafeArea(
-                    top: false,
-                    child: AuditLogTab(events: state.auditLog),
-                  ),
-                ],
-              ),
+                    SafeArea(
+                      top: false,
+                      child: AuditLogTab(
+                        events: state.auditLog,
+                        period: state.auditPeriod,
+                        onPeriodChanged: (p) => context.read<AdminBloc>().add(
+                          AdminAuditRequested(p),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+        ),
       ),
     );
   }

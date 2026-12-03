@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-
 import '../theme/app_spacing.dart';
 
 /// White card from the app theme (border #D9DEE6, radius 12) with the standard

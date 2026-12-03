@@ -47,6 +47,9 @@ class ConfigSetting extends Equatable {
   final List<String> keys;
   final Map<String, ConfigValue> values;
 
+  /// Column → `key` of that value in the L04 API (used in the PUT body).
+  final Map<String, String> apiKeys;
+
   const ConfigSetting({
     required this.number,
     required this.title,
@@ -55,6 +58,7 @@ class ConfigSetting extends Equatable {
     required this.source,
     required this.keys,
     required this.values,
+    this.apiKeys = const {},
   });
 
   ConfigValue valueOf(String key) => values[key] ?? const ConfigValue.notSet();
@@ -72,8 +76,9 @@ class ConfigSetting extends Equatable {
     source: source,
     keys: keys,
     values: values ?? this.values,
+    apiKeys: apiKeys,
   );
 
   @override
-  List<Object?> get props => [number, title, scope, unit, source, keys, values];
+  List<Object?> get props => [number, title, scope, unit, source, keys, values, apiKeys];
 }

@@ -5,25 +5,39 @@ import 'core/constants/app_constants.dart';
 import 'core/network/api_client.dart';
 import 'core/services/photo_picker_service.dart';
 import 'core/storage/token_storage.dart';
-import 'features/admin/data/datasources/admin_local_datasource.dart';
-import 'features/admin/data/repositories/admin_repository_impl.dart';
-import 'features/admin/domain/repositories/admin_repository.dart';
-import 'features/admin/domain/usecases/admin_usecases.dart';
-import 'features/admin/presentation/cubit/admin_cubit.dart';
+import 'features/admin/admin_injection.dart';
+import 'features/alerts/alerts_injection.dart';
+import 'features/asset/asset_injection.dart';
 import 'features/auth/data/datasources/auth_local_datasource.dart';
 import 'features/auth/data/datasources/auth_remote_datasource.dart';
 import 'features/auth/data/repositories/auth_repository_impl.dart';
 import 'features/auth/domain/repositories/auth_repository.dart';
+import 'features/auth/domain/usecases/change_password.dart';
 import 'features/auth/domain/usecases/get_current_user.dart';
 import 'features/auth/domain/usecases/login.dart';
 import 'features/auth/domain/usecases/logout.dart';
+import 'features/auth/domain/usecases/otp_usecases.dart';
+import 'features/auth/domain/usecases/session_usecases.dart';
 import 'features/auth/presentation/bloc/auth_bloc.dart';
+import 'features/auth/presentation/bloc/change_password_bloc.dart';
+import 'features/auth/presentation/bloc/recovery_bloc.dart';
+import 'features/dashboard/dashboard_injection.dart';
+import 'features/equipment_room/equipment_room_injection.dart';
+import 'features/lookups/lookups_injection.dart';
+import 'features/performance/performance_injection.dart';
+import 'features/rdpms_health/health_injection.dart';
+import 'features/telemetry/telemetry_injection.dart';
+import 'features/notifications/data/datasources/notification_remote_datasource.dart';
+import 'features/notifications/data/repositories/notification_repository_impl.dart';
+import 'features/notifications/domain/repositories/notification_repository.dart';
+import 'features/notifications/domain/usecases/notification_usecases.dart';
+import 'features/notifications/presentation/bloc/notifications_bloc.dart';
 import 'features/profile/data/datasources/profile_local_datasource.dart';
 import 'features/profile/data/repositories/profile_repository_impl.dart';
 import 'features/profile/domain/repositories/profile_repository.dart';
 import 'features/profile/domain/usecases/get_profile.dart';
 import 'features/profile/domain/usecases/update_profile.dart';
-import 'features/profile/presentation/cubit/profile_cubit.dart';
+import 'features/profile/presentation/bloc/profile_bloc.dart';
 
 final sl = GetIt.instance;
 
@@ -33,9 +47,11 @@ Future<void> initDependencies() async {
   sl.registerLazySingleton<SharedPreferences>(() => prefs);
 
   // ---------- Core ----------
+  // Secrets (token, device key) are read from secure storage once here.
+  final storage = await LocalStorageImpl.create(prefs);
+  sl.registerLazySingleton<LocalStorage>(() => storage);
   sl.registerLazySingleton<ApiClient>(() => ApiClient(sl()));
   sl.registerLazySingleton<PhotoPickerService>(() => PhotoPickerServiceImpl());
-  sl.registerLazySingleton<LocalStorage>(() => LocalStorageImpl(sl()));
 
   // ---------- Feature: Auth ----------
   _initAuth();
@@ -44,30 +60,44 @@ Future<void> initDependencies() async {
   _initProfile();
 
   // ---------- Feature: Admin ----------
-  _initAdmin();
+  initAdmin();
+
+  // ---------- Feature: Notifications ----------
+  _initNotifications();
+
+  // ---------- Feature: Search lists (lookups) ----------
+  initLookups();
+
+  // ---------- Feature: Alerts, feedback, maintenance mode ----------
+  initAlerts();
+
+  // ---------- Feature: Dashboard ----------
+  initDashboard();
+
+  // ---------- Feature: Telemetry, RDPMS health, Equipment room ----------
+  initTelemetry();
+  initHealth();
+  initEquipmentRoom();
+
+  // ---------- Feature: Asset, Performance ----------
+  initAsset();
+  initPerformance();
 }
 
-void _initAdmin() {
-  // Singleton so users created in this session stay in the mock list.
-  sl.registerLazySingleton<AdminLocalDataSource>(() => AdminLocalDataSourceImpl());
-  sl.registerLazySingleton<AdminRepository>(() => AdminRepositoryImpl(local: sl()));
-  sl.registerLazySingleton(() => GetUsers(sl()));
-  sl.registerLazySingleton(() => CreateUser(sl()));
-  sl.registerLazySingleton(() => UpdateUser(sl()));
-  sl.registerLazySingleton(() => ApproveDevice(sl()));
-  sl.registerLazySingleton(() => SetUserDisabled(sl()));
-  sl.registerLazySingleton(() => GetConfigSettings(sl()));
-  sl.registerLazySingleton(() => UpdateConfigSetting(sl()));
-  sl.registerLazySingleton(() => GetAuditLog(sl()));
-  sl.registerFactory(() => AdminCubit(
-        getUsers: sl(),
-        createUser: sl(),
-        updateUser: sl(),
-        approveDevice: sl(),
-        setUserDisabled: sl(),
-        getConfigSettings: sl(),
-        updateConfigSetting: sl(),
-        getAuditLog: sl(),
+void _initNotifications() {
+  // Singleton so the read state stays for the session (F03 has no "mark read" API).
+  sl.registerLazySingleton<NotificationRemoteDataSource>(() => NotificationRemoteDataSourceImpl(sl()));
+  sl.registerLazySingleton<NotificationRepository>(() => NotificationRepositoryImpl(remote: sl()));
+  sl.registerLazySingleton(() => GetNotifications(sl()));
+  sl.registerLazySingleton(() => GetNewAlerts(sl()));
+  sl.registerLazySingleton(() => MarkNotificationRead(sl()));
+  sl.registerLazySingleton(() => MarkAllNotificationsRead(sl()));
+  sl.registerFactory(() => NotificationsBloc(
+        getNotifications: sl(),
+        getNewAlerts: sl(),
+        pollInterval: AppConstants.newAlertsPollInterval,
+        markNotificationRead: sl(),
+        markAllNotificationsRead: sl(),
       ));
 }
 
@@ -76,22 +106,43 @@ void _initProfile() {
   sl.registerLazySingleton<ProfileRepository>(() => ProfileRepositoryImpl(local: sl()));
   sl.registerLazySingleton(() => GetProfile(sl()));
   sl.registerLazySingleton(() => UpdateProfile(sl()));
-  sl.registerFactory(() => ProfileCubit(getProfile: sl(), updateProfile: sl()));
+  sl.registerFactory(() => ProfileBloc(getProfile: sl(), updateProfile: sl()));
 }
 
 void _initAuth() {
   //Data sources
-  sl.registerLazySingleton<AuthRemoteDataSource>(() => AuthRemoteDataSourceImpl(sl()));
+  sl.registerLazySingleton<AuthRemoteDataSource>(() => AuthRemoteDataSourceImpl(sl(), sl()));
   sl.registerLazySingleton<AuthLocalDataSource>(() => AuthLocalDataSourceImpl(sl()));
 
   // Repository
-  sl.registerLazySingleton<AuthRepository>(() => AuthRepositoryImpl(remote: sl(), local: sl()));
+  sl.registerLazySingleton<AuthRepository>(
+    () => AuthRepositoryImpl(remote: sl(), local: sl(), storage: sl()),
+  );
 
   // Use cases
   sl.registerLazySingleton(() => Login(sl()));
+  sl.registerLazySingleton(() => RequestOtp(sl()));
+  sl.registerLazySingleton(() => VerifyOtp(sl()));
+  sl.registerLazySingleton(() => ResendOtp(sl()));
+  sl.registerLazySingleton(() => SetPassword(sl()));
+  sl.registerLazySingleton(() => AutoLogin(sl()));
+  sl.registerLazySingleton(() => RefreshCurrentUser(sl()));
+  sl.registerLazySingleton(() => UpdatePushToken(sl()));
+  sl.registerLazySingleton(() => RegisterPushToken(sl()));
   sl.registerLazySingleton(() => Logout(sl()));
   sl.registerLazySingleton(() => GetCurrentUser(sl()));
+  sl.registerLazySingleton(() => ChangePassword(sl()));
 
-  // Bloc (factory: new instance each time it's requested)
-  sl.registerFactory(() => AuthBloc(login: sl(), logout: sl(), getCurrentUser: sl()));
+  // Blocs (factory: new instance each time it's requested)
+  sl.registerFactory(() => AuthBloc(
+        login: sl(),
+        verifyOtp: sl(),
+        resendOtp: sl(),
+        autoLogin: sl(),
+        logout: sl(),
+        getCurrentUser: sl(),
+        refreshCurrentUser: sl(),
+      ));
+  sl.registerFactory(() => RecoveryBloc(requestOtp: sl(), verifyOtp: sl(), resendOtp: sl(), setPassword: sl()));
+  sl.registerFactory(() => ChangePasswordBloc(changePassword: sl()));
 }

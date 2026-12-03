@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-
 import '../theme/app_colors.dart';
 
 /// Horizontally scrollable report table. Cells may be `String` or `Widget`.

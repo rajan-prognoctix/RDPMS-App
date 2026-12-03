@@ -6,13 +6,25 @@ import '../../../../core/utils/date_formats.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/common_widgets.dart';
 import '../../domain/entities/audit_event.dart';
+import '../../domain/usecases/admin_usecases.dart';
 
 /// Audit log tab (Annex D §19; web design W22): unauthorised access attempts to
 /// the RDPMS application, Station Gateway and IoT, plus logged admin changes.
-/// Filter by result: All · Blocked · Warned · Logged.
+/// Period From – To (loads L05 again), then filter by result:
+/// All · Blocked · Warned · Logged.
 class AuditLogTab extends StatefulWidget {
   final List<AuditEvent> events;
-  const AuditLogTab({super.key, required this.events});
+  final AuditLogPeriod period;
+
+  /// Loads the log for a new period; the page shows an error if it fails.
+  final ValueChanged<AuditLogPeriod> onPeriodChanged;
+
+  const AuditLogTab({
+    super.key,
+    required this.events,
+    required this.period,
+    required this.onPeriodChanged,
+  });
 
   @override
   State<AuditLogTab> createState() => _AuditLogTabState();
@@ -20,6 +32,14 @@ class AuditLogTab extends StatefulWidget {
 
 class _AuditLogTabState extends State<AuditLogTab> {
   AuditResult? _result;
+
+  void _changePeriod(DateTimeRange range) {
+    // Whole days: From 00:00 to To 23:59.
+    widget.onPeriodChanged(AuditLogPeriod(
+      from: DateUtils.dateOnly(range.start),
+      to: DateUtils.dateOnly(range.end).add(const Duration(hours: 23, minutes: 59)),
+    ));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -39,6 +59,14 @@ class _AuditLogTabState extends State<AuditLogTab> {
             fontSize: 13,
             height: 1.4,
             color: AppColors.textMuted,
+          ),
+        ),
+        const SizedBox(height: 10),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: DateRangeButton(
+            range: DateTimeRange(start: widget.period.from, end: widget.period.to),
+            onChanged: _changePeriod,
           ),
         ),
         const SizedBox(height: 10),
@@ -148,7 +176,10 @@ class _AuditCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${event.source} · ${DateFormats.dateTime(event.time)}',
+                  [
+                    if (event.source != null) event.source!,
+                    DateFormats.dateTime(event.time),
+                  ].join(' · '),
                   style: const TextStyle(
                     fontSize: 12,
                     color: AppColors.textMuted,

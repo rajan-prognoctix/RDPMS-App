@@ -2,16 +2,17 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_constants.dart';
-import '../../../../core/mock/mock_data.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/storage/token_storage.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/track_art_painter.dart';
 import '../../../../injection_container.dart';
+import '../../../auth/presentation/bloc/auth_bloc.dart';
 
 /// First Flutter screen, shown right after the navy native splash.
 /// After [AppConstants.splashMinDuration] it opens Dashboard if an access token
@@ -35,7 +36,21 @@ class _SplashPageState extends State<SplashPage> {
     super.initState();
     _timer = Timer(AppConstants.splashMinDuration, () {
       if (!mounted) return;
-      context.go(_tokens.hasToken ? RouteNames.dashboard : RouteNames.login);
+      if (!_tokens.hasToken) {
+        context.go(RouteNames.login);
+        return;
+      }
+      // Signed in before on this phone: sign in again with the device key (A05).
+      final auth = context.read<AuthBloc>();
+      auth.add(const AutoLoginRequested());
+      auth.stream
+          .firstWhere((s) => s is Authenticated || s is Unauthenticated)
+          .then((s) {
+            if (!mounted) return;
+            context.go(
+              s is Authenticated ? RouteNames.dashboard : RouteNames.login,
+            );
+          });
     });
   }
 
@@ -59,12 +74,18 @@ class _SplashPageState extends State<SplashPage> {
             children: [
               Positioned.fill(
                 child: RepaintBoundary(
-                  child: CustomPaint(painter: TrackArtPainter(trackBottomInset: bottomInset + 96)),
+                  child: CustomPaint(
+                    painter: TrackArtPainter(
+                      trackBottomInset: bottomInset + 96,
+                    ),
+                  ),
                 ),
               ),
               SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: AppSpacing.screen),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.screen,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -85,9 +106,12 @@ class _SplashPageState extends State<SplashPage> {
                           ),
                           SizedBox(height: 10),
                           Text(
-                            MockData.vendorName,
+                            AppConstants.vendorName,
                             textAlign: TextAlign.center,
-                            style: TextStyle(color: AppColors.onNavyMuted, fontSize: 14),
+                            style: TextStyle(
+                              color: AppColors.onNavyMuted,
+                              fontSize: 14,
+                            ),
                           ),
                         ],
                       ),

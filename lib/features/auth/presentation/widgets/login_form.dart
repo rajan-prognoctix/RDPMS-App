@@ -35,43 +35,48 @@ class _LoginFormState extends State<LoginForm> {
     if (!_formKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
     context.read<AuthBloc>().add(
-          LoginRequested(userId: _userId.text.trim(), password: _password.text),
-        );
+      LoginRequested(userId: _userId.text.trim(), password: _password.text),
+    );
   }
 
-  OutlineInputBorder _outline(Color color, [double width = 1]) => OutlineInputBorder(
+  OutlineInputBorder _outline(Color color, [double width = 1]) =>
+      OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide(color: color, width: width),
       );
 
-  InputDecoration _decoration({required String hint, required IconData icon, Widget? suffixIcon}) =>
-      InputDecoration(
-        filled: true,
-        fillColor: AppColors.surfaceMuted,
-        isDense: true,
-        hintText: hint,
-        hintStyle: AppTextStyles.fieldHint,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
-        prefixIcon: Icon(icon, size: 20, color: AppColors.primary),
-        suffixIcon: suffixIcon,
-        enabledBorder: _outline(AppColors.border),
-        focusedBorder: _outline(AppColors.primary, 1.5),
-        errorBorder: _outline(AppColors.failure),
-        focusedErrorBorder: _outline(AppColors.failure, 1.5),
-      );
+  InputDecoration _decoration({
+    required String hint,
+    required IconData icon,
+    Widget? suffixIcon,
+  }) => InputDecoration(
+    filled: true,
+    fillColor: AppColors.surfaceMuted,
+    isDense: true,
+    hintText: hint,
+    hintStyle: AppTextStyles.fieldHint,
+    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+    prefixIcon: Icon(icon, size: 20, color: AppColors.primary),
+    suffixIcon: suffixIcon,
+    enabledBorder: _outline(AppColors.border),
+    focusedBorder: _outline(AppColors.primary, 1.5),
+    errorBorder: _outline(AppColors.failure),
+    focusedErrorBorder: _outline(AppColors.failure, 1.5),
+  );
 
-  Widget _field(String label, Widget input) => LabeledField(label: label, child: input);
+  Widget _field(String label, Widget input) =>
+      LabeledField(label: label, child: input);
 
   Widget _linkButton(String label, String route) => TextButton(
-        onPressed: () => context.push(route),
-        style: TextButton.styleFrom(
-          foregroundColor: AppColors.primary,
-          minimumSize: const Size(44, 44),
-          padding: const EdgeInsets.symmetric(horizontal: 4),
-          textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
-        ),
-        child: Text(label),
-      );
+    onPressed: () => context.push(route),
+    style: TextButton.styleFrom(
+      foregroundColor: AppColors.primary,
+      minimumSize: const Size(44, 44),
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
+    ),
+    child: Text(label),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -89,7 +94,10 @@ class _LoginFormState extends State<LoginForm> {
             TextFormField(
               controller: _userId,
               style: inputStyle,
-              decoration: _decoration(hint: 'Enter your User ID', icon: Icons.person_outline),
+              decoration: _decoration(
+                hint: 'Enter your User ID',
+                icon: Icons.person_outline,
+              ),
               validator: (v) => Validators.required(v, 'User id'),
               textInputAction: TextInputAction.next,
             ),
@@ -105,13 +113,17 @@ class _LoginFormState extends State<LoginForm> {
                 hint: 'Enter your password',
                 icon: Icons.lock_outline,
                 suffixIcon: IconButton(
-                  icon: Icon(_obscure ? Icons.visibility_outlined : Icons.visibility_off_outlined),
+                  icon: Icon(
+                    _obscure
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
+                  ),
                   color: AppColors.textMuted,
                   tooltip: _obscure ? 'Show password' : 'Hide password',
                   onPressed: () => setState(() => _obscure = !_obscure),
                 ),
               ),
-              validator: Validators.password,
+              validator: Validators.loginPassword,
               onFieldSubmitted: (_) => _submit(),
             ),
           ),

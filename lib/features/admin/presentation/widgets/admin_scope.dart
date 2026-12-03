@@ -4,8 +4,8 @@ import '../../domain/entities/admin_user.dart';
 /// What the signed-in admin may see and create, from their role and
 /// jurisdiction (§11.6: HQ and Division users assign users).
 ///
-/// - Admin / Head Quarter: users of their zone; create Admin, HQ, Division,
-///   Station and Guest users.
+/// - Head Quarter: users of their zone; create HQ, Division, Station and
+///   Guest users.
 /// - Division: users of their division; create Division, Station and Guest users.
 class AdminScope {
   final UserRole role;
@@ -34,7 +34,6 @@ class AdminScope {
   List<UserRole> get creatableRoles => role == UserRole.division
       ? const [UserRole.division, UserRole.station, UserRole.guest]
       : const [
-          UserRole.admin,
           UserRole.headQuarter,
           UserRole.division,
           UserRole.station,
@@ -42,8 +41,8 @@ class AdminScope {
         ];
 
   /// Annex D §17: parameters are configured "by Admin in user Interface as
-  /// decided by Zonal Railways". Every user with Admin access (Admin, HQ,
-  /// Division — [UserRole.canOpenAdmin]) may change them; each change is logged.
+  /// decided by Zonal Railways". Every user with Admin access (HQ, Division —
+  /// [UserRole.canOpenAdmin]) may change them; each change is logged.
   bool get canEditConfig => role.canOpenAdmin;
 
   bool includes(AdminUser u) => u.zc == zc && (dc == null || u.dc == dc);

@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:go_router/go_router.dart';
 
+import '../../features/notifications/presentation/widgets/notification_bell.dart';
 import '../routes/app_menu.dart';
-import '../routes/route_names.dart';
 
 /// App bar used by every bottom-navigation tab: menu button (opens the side
-/// menu with Admin, User, Perform, Asset…), title, and live alerts.
+/// menu with Admin, User, Perform, Asset…), title, and the notification bell
+/// (opens Notifications, M22).
 /// When the same page is opened full screen (e.g. from a Dashboard shortcut)
 /// it shows a Back button instead of the menu button.
 class RdpmsAppBar extends StatelessWidget implements PreferredSizeWidget {
@@ -30,13 +30,7 @@ class RdpmsAppBar extends StatelessWidget implements PreferredSizeWidget {
             ),
       title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
       bottom: bottom,
-      actions: [
-        IconButton(
-          tooltip: 'Live alerts',
-          icon: const Icon(Icons.notifications_outlined),
-          onPressed: () => context.go(RouteNames.alerts),
-        ),
-      ],
+      actions: const [NotificationBell()],
     );
   }
 }

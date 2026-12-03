@@ -1,38 +1,78 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/mock/mock_data.dart';
+import '../../../../core/bloc/bloc_status.dart';
+import '../../../../core/lookups/lookups.dart';
 import '../../../../core/mock/mock_models.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/date_formats.dart';
 import '../../../../core/widgets/gradient_button.dart';
+import '../../domain/entities/alert_requests.dart';
+
+/// Sends the feedback (D04) by adding the bloc's feedback event.
+typedef FeedbackSubmit = void Function(FeedbackRequest request);
 
 /// Alert feedback (Annex D §6–7): T / PT / F / M + remarks + rectification date & time.
 /// PT shows a dropdown of all causes for the asset type. Returns true when submitted.
-Future<bool> showFeedbackSheet(BuildContext context, RdpmsAlert alert, {AlertFeedback? initial}) async {
+///
+/// [bloc] is the screen's Bloc (Alert Live or Alert detail): [onSubmit] adds
+/// its feedback event, and [status] / [error] read the feedback result from
+/// its state. The sheet closes on success and shows the error on failure.
+Future<bool> showFeedbackSheet<B extends StateStreamableSource<S>, S>(
+  BuildContext context,
+  RdpmsAlert alert, {
+  AlertFeedback? initial,
+  required B bloc,
+  required BlocStatus Function(S state) status,
+  required String? Function(S state) error,
+  required FeedbackSubmit onSubmit,
+}) async {
   final result = await showModalBottomSheet<bool>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
-    builder: (_) => _FeedbackSheet(alert: alert, initial: initial),
+    builder: (_) => BlocProvider<B>.value(
+      value: bloc,
+      child: _FeedbackSheet<B, S>(
+        alert: alert,
+        initial: initial,
+        status: status,
+        error: error,
+        onSubmit: onSubmit,
+      ),
+    ),
   );
   return result ?? false;
 }
 
-class _FeedbackSheet extends StatefulWidget {
+class _FeedbackSheet<B extends StateStreamableSource<S>, S> extends StatefulWidget {
   final RdpmsAlert alert;
   final AlertFeedback? initial;
-  const _FeedbackSheet({required this.alert, this.initial});
+  final BlocStatus Function(S state) status;
+  final String? Function(S state) error;
+  final FeedbackSubmit onSubmit;
+  const _FeedbackSheet({
+    required this.alert,
+    this.initial,
+    required this.status,
+    required this.error,
+    required this.onSubmit,
+  });
 
   @override
-  State<_FeedbackSheet> createState() => _FeedbackSheetState();
+  State<_FeedbackSheet<B, S>> createState() => _FeedbackSheetState<B, S>();
 }
 
-class _FeedbackSheetState extends State<_FeedbackSheet> {
+class _FeedbackSheetState<B extends StateStreamableSource<S>, S>
+    extends State<_FeedbackSheet<B, S>> {
   late AlertFeedback? _feedback = widget.initial;
   String? _actualCause;
   DateTime _rectification = DateTime.now();
   final _remarks = TextEditingController();
   String? _error;
+
+  /// Feedback code of the last submit, for the success message.
+  AlertFeedback? _sent;
 
   @override
   void dispose() {
@@ -60,24 +100,44 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
     }
     if (_remarks.text.trim().isEmpty) return setState(() => _error = 'Remarks are required');
 
-    final a = widget.alert
-      ..feedback = _feedback
-      ..feedbackTime = DateTime.now()
-      ..rectification = _rectification
-      ..remarks = [if (_actualCause != null) 'Actual cause: $_actualCause.', _remarks.text.trim()].join(' ')
-      ..maintainerName = MockData.userName
-      ..maintainerDesignation = MockData.userDesignation
-      ..maintainerMobile = MockData.userMobile
-      ..status = AlertStatus.cleared;
-    Navigator.pop(context, true);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('Feedback "${a.feedback!.code}" submitted for ${a.assetNumberCode}')),
-    );
+    final feedback = _feedback!;
+    setState(() {
+      _sent = feedback;
+      _error = null;
+    });
+    widget.onSubmit(FeedbackRequest(
+      feedback: feedback.code,
+      causeCode: feedback == AlertFeedback.pt ? _actualCause : null,
+      remarks: _remarks.text.trim(),
+      rectifiedAt: _rectification,
+    ));
+  }
+
+  /// Result of the submit, from the bloc state.
+  void _onResult(BuildContext context, S state) {
+    final status = widget.status(state);
+    if (status.isFailure) {
+      setState(() => _error = widget.error(state));
+    } else if (status.isSuccess && _sent != null) {
+      final messenger = ScaffoldMessenger.of(context);
+      Navigator.pop(context, true);
+      messenger.showSnackBar(
+        SnackBar(content: Text('Feedback "${_sent!.code}" submitted for ${widget.alert.assetNumberCode}')),
+      );
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    final causes = MockData.causesByAssetType[widget.alert.assetTypeCode] ?? [widget.alert.causeCode];
+    return BlocConsumer<B, S>(
+      listenWhen: (prev, curr) => widget.status(prev) != widget.status(curr),
+      listener: _onResult,
+      builder: (context, state) => _content(context, sending: widget.status(state).isLoading),
+    );
+  }
+
+  Widget _content(BuildContext context, {required bool sending}) {
+    final causes = Lookups.causesByAssetType[widget.alert.assetTypeCode] ?? [widget.alert.causeCode];
     return Padding(
       padding: EdgeInsets.fromLTRB(
         AppSpacing.screen,
@@ -146,7 +206,7 @@ class _FeedbackSheetState extends State<_FeedbackSheet> {
               style: TextStyle(fontSize: 11, color: Colors.black45),
             ),
             const SizedBox(height: 12),
-            GradientButton(label: 'Submit feedback', onPressed: _submit),
+            GradientButton(label: 'Submit feedback', loading: sending, onPressed: _submit),
             const SizedBox(height: 40),
           ],
         ),

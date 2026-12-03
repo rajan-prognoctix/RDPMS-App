@@ -30,7 +30,17 @@ class CounterChip extends StatelessWidget {
   final String label;
   final int count;
   final Color color;
-  const CounterChip({super.key, required this.label, required this.count, required this.color});
+
+  /// Text shown instead of [count], e.g. a percentage ("62.5%").
+  final String? value;
+
+  const CounterChip({
+    super.key,
+    required this.label,
+    required this.count,
+    required this.color,
+    this.value,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -44,7 +54,7 @@ class CounterChip extends StatelessWidget {
         ),
         child: Column(
           children: [
-            Text('$count', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color)),
+            Text(value ?? '$count', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: color)),
             Text(label, style: TextStyle(fontSize: 12, color: color)),
           ],
         ),

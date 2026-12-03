@@ -1,29 +1,38 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+
 import '../constants/app_constants.dart';
 import '../error/error_messages.dart';
 import '../error/exceptions.dart';
+import '../storage/token_storage.dart';
 import 'api_endpoints.dart';
 
 class ApiClient {
   final Dio _dio;
 
-  ApiClient(SharedPreferences prefs)
-      : _dio = Dio(
-          BaseOptions(
-            baseUrl: ApiEndpoints.baseUrl,
-            connectTimeout: AppConstants.connectTimeout,
-            receiveTimeout: AppConstants.receiveTimeout,
-            headers: {'Content-Type': 'application/json'},
-          ),
-        ) {
+  final _sessionEnded = StreamController<String>.broadcast();
+
+  /// Fires with the server's message when a call returns 401 (session ended,
+  /// signed in elsewhere). `App` then signs the user out (§11.16).
+  Stream<String> get sessionEnded => _sessionEnded.stream;
+
+  ApiClient(LocalStorage storage)
+    : _dio = Dio(
+        BaseOptions(
+          baseUrl: ApiEndpoints.baseUrl,
+          connectTimeout: AppConstants.connectTimeout,
+          receiveTimeout: AppConstants.receiveTimeout,
+          headers: {'Content-Type': 'application/json'},
+        ),
+      ) {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
-          final token = prefs.getString(AppConstants.tokenKey);
+          final token = storage.token;
           if (token != null) {
             options.headers['Authorization'] = 'Bearer $token';
           }
@@ -66,7 +75,8 @@ class ApiClient {
 
     NetworkException network(String detail) =>
         NetworkException(ErrorMessages.pick(detail, ErrorMessages.network));
-    ServerException serverError(String detail, {int? statusCode}) => ServerException(
+    ServerException serverError(String detail, {int? statusCode}) =>
+        ServerException(
           ErrorMessages.pick(detail, ErrorMessages.server),
           statusCode: statusCode,
         );
@@ -79,7 +89,9 @@ class ApiClient {
       case DioExceptionType.receiveTimeout:
         return network('Server $server took too long to respond.');
       case DioExceptionType.transformTimeout:
-        return serverError('Timed out while reading the response from $server.');
+        return serverError(
+          'Timed out while reading the response from $server.',
+        );
       case DioExceptionType.badCertificate:
         return serverError('The SSL certificate of $server is not trusted.');
       case DioExceptionType.cancel:
@@ -91,7 +103,16 @@ class ApiClient {
         // A message the server sends on purpose (e.g. "Invalid password") is
         // meant for the user, so it is shown in every build.
         final serverText = _serverMessage(e.response?.data);
-        if (serverText != null) return ServerException(serverText, statusCode: status);
+        // 401 on a sign-in call means a wrong password; anywhere else the
+        // session has ended.
+        if (status == 401 && !uri.path.contains('/auth/')) {
+          _sessionEnded.add(
+            serverText ?? 'Your session has ended. Please sign in again.',
+          );
+        }
+        if (serverText != null) {
+          return ServerException(serverText, statusCode: status);
+        }
         return serverError(
           'Server error ${status ?? ''} ${e.response?.statusMessage ?? ''} '
                   '(${e.requestOptions.method} ${uri.path})'
@@ -105,7 +126,9 @@ class ApiClient {
           return network(_connectionErrorMessage(cause, server));
         }
         return serverError(
-          cause?.toString() ?? e.message ?? 'Unexpected error while calling $server.',
+          cause?.toString() ??
+              e.message ??
+              'Unexpected error while calling $server.',
         );
     }
   }

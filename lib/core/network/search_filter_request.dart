@@ -1,0 +1,122 @@
+import '../utils/date_formats.dart';
+import '../widgets/filter_bar.dart';
+import '../widgets/filter_fields.dart';
+import '../widgets/search_filter.dart';
+
+/// Request body of every live and report API with a search bar
+/// ("Common search filter", API document §1; keys follow Annexure F).
+///
+/// - Empty list = all values inside the user's jurisdiction.
+/// - A field in [combine] = results added together, returned as "-----".
+/// - [from] / [to] only on history and summary reports.
+class SearchFilterRequest {
+  final List<String> zone;
+  final List<String> division;
+  final List<String> station;
+  final List<String> alertType;
+  final List<String> assetType;
+  final List<({String station, String asset})> assetNumber;
+  final List<String> cause;
+  final List<String> alertStatus;
+  final List<String> alertFeedback;
+  final List<String> roomType;
+  final List<String> assetMake;
+  final List<String> combine;
+  final DateTime? from;
+  final DateTime? to;
+
+  const SearchFilterRequest({
+    this.zone = const [],
+    this.division = const [],
+    this.station = const [],
+    this.alertType = const [],
+    this.assetType = const [],
+    this.assetNumber = const [],
+    this.cause = const [],
+    this.alertStatus = const [],
+    this.alertFeedback = const [],
+    this.roomType = const [],
+    this.assetMake = const [],
+    this.combine = const [],
+    this.from,
+    this.to,
+  });
+
+  /// Filter keys used by pages for Equipment room type and Asset make.
+  static const roomTypeKey = 'roomType';
+  static const assetMakeKey = 'assetMake';
+
+  /// Builds the body from the page's [SearchFilter].
+  factory SearchFilterRequest.fromFilter(SearchFilter filter) {
+    List<String> values(String key) => filter[key].values.toList();
+    final combine = <String>[
+      if (filter.stations.combined) 'station',
+      for (final e in _combineNames.entries)
+        if (filter[e.key].combined) e.value,
+    ];
+    return SearchFilterRequest(
+      zone: [if (filter.zc != null) filter.zc!],
+      division: [if (filter.dc != null) filter.dc!],
+      station: filter.stations.values.toList(),
+      // The API uses upper-case codes: FAILURE / PREDICTIVE, PENDING / CLEARED.
+      alertType: values(FilterFields.alertTypeKey).map((v) => v.toUpperCase()).toList(),
+      assetType: values(FilterFields.assetTypeKey),
+      assetNumber: [
+        for (final key in values(FilterFields.assetNumberKey))
+          (station: key.split('|').first, asset: key.split('|').last),
+      ],
+      cause: values(FilterFields.causeKey),
+      alertStatus: values(FilterFields.statusKey).map((v) => v.toUpperCase()).toList(),
+      alertFeedback: values(FilterFields.feedbackKey),
+      roomType: values(roomTypeKey),
+      assetMake: values(assetMakeKey),
+      combine: combine,
+      from: filter.from,
+      to: filter.to,
+    );
+  }
+
+  /// Builds the body on pages that still use the old Zone / Division / Station
+  /// `FilterBar`.
+  factory SearchFilterRequest.fromLocation(
+    LocationFilter location, {
+    DateTime? from,
+    DateTime? to,
+  }) =>
+      SearchFilterRequest(
+        zone: [if (location.zc != null) location.zc!],
+        division: [if (location.dc != null) location.dc!],
+        station: [if (location.sc != null) location.sc!],
+        from: from,
+        to: to,
+      );
+
+  /// Page filter key → name sent in `combine`.
+  static const _combineNames = {
+    FilterFields.alertTypeKey: 'alert_type',
+    FilterFields.assetTypeKey: 'asset_type',
+    FilterFields.assetNumberKey: 'asset_number',
+    FilterFields.causeKey: 'cause',
+  };
+
+  Map<String, dynamic> toJson() => {
+        'zone': zone,
+        'division': division,
+        'station': station,
+        'alert_type': alertType,
+        'asset_type': assetType,
+        'asset_number': [
+          for (final a in assetNumber) {'station': a.station, 'asset': a.asset},
+        ],
+        'cause': cause,
+        'alert_status': alertStatus,
+        // Not in the API document's SearchFilter, but Alert History filters by
+        // Alert Feedback (Annex E p.168).
+        'alert_feedback': alertFeedback,
+        'room_type': roomType,
+        'asset_make': assetMake,
+        'combine': combine,
+        if (from != null) 'from': DateFormats.api(from!),
+        if (to != null) 'to': DateFormats.api(to!),
+      };
+}

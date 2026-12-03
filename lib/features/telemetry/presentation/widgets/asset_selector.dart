@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/auth/jurisdiction.dart';
-import '../../../../core/mock/mock_data.dart';
+import '../../../../core/lookups/lookups.dart';
 import '../../../../core/mock/mock_models.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_dropdown.dart';
@@ -10,7 +10,7 @@ import '../../../../core/widgets/app_dropdown.dart';
 Asset firstAllowedAsset(BuildContext context, Asset fallback) {
   final j = Jurisdiction.of(context);
   if (j.allowsStation(fallback.sc)) return fallback;
-  return MockData.assets.where((a) => j.allowsStation(a.sc)).firstOrNull ?? fallback;
+  return Lookups.assets.where((a) => j.allowsStation(a.sc)).firstOrNull ?? fallback;
 }
 
 /// Station ▸ Asset type ▸ Asset number selector used by Telemetry pages.
@@ -25,13 +25,13 @@ class AssetSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     // Only stations inside the signed-in user's jurisdiction.
     final jurisdiction = Jurisdiction.of(context);
-    final stations = MockData.assets
+    final stations = Lookups.assets
         .map((a) => a.sc)
         .where(jurisdiction.allowsStation)
         .toSet()
         .toList();
-    final types = MockData.assets.where((a) => a.sc == selected.sc).map((a) => a.assetTypeCode).toSet().toList();
-    final numbers = MockData.assets
+    final types = Lookups.assets.where((a) => a.sc == selected.sc).map((a) => a.assetTypeCode).toSet().toList();
+    final numbers = Lookups.assets
         .where((a) => a.sc == selected.sc && a.assetTypeCode == selected.assetTypeCode)
         .toList();
 
@@ -49,16 +49,16 @@ class AssetSelector extends StatelessWidget {
             value: selected.sc,
             items: stations,
             itemLabel: (s) => s,
-            onChanged: (s) => onChanged(MockData.assets.firstWhere((a) => a.sc == s)),
+            onChanged: (s) => onChanged(Lookups.assets.firstWhere((a) => a.sc == s)),
           ),
           AppDropdown<String>(
             label: 'Asset Type',
             allowAll: false,
             value: selected.assetTypeCode,
             items: types,
-            itemLabel: MockData.assetTypeName,
+            itemLabel: Lookups.assetTypeName,
             onChanged: (t) => onChanged(
-              MockData.assets.firstWhere((a) => a.sc == selected.sc && a.assetTypeCode == t),
+              Lookups.assets.firstWhere((a) => a.sc == selected.sc && a.assetTypeCode == t),
             ),
           ),
           AppDropdown<Asset>(

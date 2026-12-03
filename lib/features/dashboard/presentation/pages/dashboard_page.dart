@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/mock/mock_data.dart';
 import '../../../../core/mock/mock_models.dart';
+import '../../../../core/network/search_filter_request.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/common_widgets.dart';
 import '../../../../core/widgets/filter_bar.dart';
 import '../../../../core/widgets/rdpms_app_bar.dart';
-import '../../../../core/widgets/status_badge.dart';
+import '../../../../injection_container.dart';
+import '../../domain/entities/dashboard_summary.dart';
+import '../../domain/entities/server_utilisation.dart';
+import '../bloc/dashboard_bloc.dart';
 import '../widgets/asset_group_card.dart';
 
 /// Dashboard (Annex E §6, Annex G): live asset status, sensor/IoT health, server utilisation.
@@ -18,77 +23,89 @@ class DashboardPage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final groups = MockData.dashboardGroups;
-    final healthy = groups.fold(0, (s, g) => s + g.healthy);
-    final predictive = groups.fold(0, (s, g) => s + g.predictive);
-    final failure = groups.fold(0, (s, g) => s + g.failure);
-    final pending = MockData.alerts.where((a) => a.status == AlertStatus.pending).take(3).toList();
+    return BlocProvider(
+      create: (_) => sl<DashboardBloc>(),
+      child: const _DashboardView(),
+    );
+  }
+}
+
+class _DashboardView extends StatelessWidget {
+  const _DashboardView();
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<DashboardBloc>().state;
+    final summary = state.summary;
 
     return Scaffold(
       appBar: const RdpmsAppBar(title: 'Dashboard'),
       body: ListView(
         children: [
-          FilterBar(onSearch: (_) {}),
+          // Reports the jurisdiction filter on first build, which loads C01.
+          FilterBar(
+            onSearch: (f) => context.read<DashboardBloc>().add(DashboardRequested(SearchFilterRequest.fromLocation(f))),
+          ),
           Padding(
             padding: AppSpacing.screenPadding,
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _TotalCard(healthy: healthy, predictive: predictive, failure: failure),
-                const SectionTitle('Signalling assets'),
-                GridView.count(
-                  crossAxisCount: 2,
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  mainAxisSpacing: 10,
-                  crossAxisSpacing: 10,
-                  childAspectRatio: 1.45,
-                  children: groups.map((g) => AssetGroupCard(group: g)).toList(),
-                ),
-                const SectionTitle('RDPMS health'),
-                Row(
-                  children: [
-                    Expanded(
-                      child: _HealthCard(
-                        title: 'Sensors',
-                        healthy: MockData.sensorsHealthy,
-                        failed: MockData.sensorsFailed,
-                        // Switch to the Health tab (bottom bar index 3).
-                        onTap: () => context.go(RouteNames.health),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _HealthCard(
-                        title: 'IoT',
-                        healthy: MockData.iotHealthy,
-                        failed: MockData.iotFailed,
-                        onTap: () => context.go(RouteNames.health),
-                      ),
-                    ),
-                  ],
-                ),
-                const SectionTitle('RDPMS application server'),
-                const _ServerUsageCard(),
-                SectionTitle(
-                  'Latest pending alerts',
-                  trailing: TextButton(
-                    // Switch to the Alerts tab (bottom bar index 1).
-                    onPressed: () => context.go(RouteNames.alerts),
-                    child: const Text('View all'),
+                if (summary == null && state.loading) const AppLoader(),
+                if (summary == null && !state.loading)
+                  EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
+                if (summary != null) ...[
+                  _TotalCard(
+                    healthy: summary.total.healthy,
+                    predictive: summary.total.predictive,
+                    failure: summary.total.failure,
                   ),
-                ),
-                ...pending.map((a) => Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        leading: Icon(Icons.warning_rounded, color: alertTypeColor(a.type)),
-                        title: Text('${a.sc}  ${a.assetNumberCode}',
-                            style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: Text(a.causeCode),
-                        trailing: StatusBadge(text: a.type.code, color: alertTypeColor(a.type)),
-                        onTap: () => context.push(RouteNames.alertDetail(a.id)),
+                  const SectionTitle('Signalling assets'),
+                  // Two cards per row; the card sets its own height (two-line name).
+                  for (var i = 0; i < summary.assetTypes.length; i += 2)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(child: _assetCard(summary.assetTypes[i])),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: i + 1 < summary.assetTypes.length
+                                ? _assetCard(summary.assetTypes[i + 1])
+                                : const SizedBox.shrink(),
+                          ),
+                        ],
                       ),
-                    )),
+                    ),
+                  const SectionTitle('RDPMS health'),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _HealthCard(
+                          title: 'Sensors',
+                          healthy: summary.sensors.healthy,
+                          failed: summary.sensors.failed,
+                          // Switch to the Health tab (bottom bar index 3).
+                          onTap: () => context.go(RouteNames.health),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _HealthCard(
+                          title: 'IoT',
+                          healthy: summary.iots.healthy,
+                          failed: summary.iots.failed,
+                          onTap: () => context.go(RouteNames.health),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                if (state.utilisation != null) ...[
+                  const SectionTitle('RDPMS application server'),
+                  _ServerUsageCard(usage: state.utilisation!),
+                ],
               ],
             ),
           ),
@@ -96,6 +113,9 @@ class DashboardPage extends StatelessWidget {
       ),
     );
   }
+
+  Widget _assetCard(AssetTypeCount t) =>
+      AssetGroupCard(group: DashboardGroup(t.name, t.healthy, t.predictive, t.failure));
 }
 
 class _TotalCard extends StatelessWidget {
@@ -171,12 +191,13 @@ class _HealthCard extends StatelessWidget {
 
 /// % utilisation of CPU, RAM & storage; must stay ≤ 70 % (§11.4).
 class _ServerUsageCard extends StatelessWidget {
-  const _ServerUsageCard();
+  final ServerUtilisation usage;
+  const _ServerUsageCard({required this.usage});
 
   @override
   Widget build(BuildContext context) {
     Widget bar(String label, double v) {
-      final color = v > 0.7 ? AppColors.failure : AppColors.healthy;
+      final color = v > usage.limit / 100 ? AppColors.failure : AppColors.healthy;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
@@ -202,11 +223,11 @@ class _ServerUsageCard extends StatelessWidget {
         padding: AppSpacing.cardPadding,
         child: Column(
           children: [
-            bar('CPU', MockData.cpuUsage),
-            bar('RAM', MockData.ramUsage),
-            bar('Storage', MockData.storageUsage),
+            bar('CPU', usage.cpu / 100),
+            bar('RAM', usage.ram / 100),
+            bar('Storage', usage.storage / 100),
             const SizedBox(height: 4),
-            const Text('Limit: 70% of available hardware',
+            Text('Limit: ${usage.limit.round()}% of available hardware',
                 style: TextStyle(fontSize: 11, color: Colors.black45)),
           ],
         ),

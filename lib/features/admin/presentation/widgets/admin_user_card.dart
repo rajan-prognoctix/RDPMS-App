@@ -7,7 +7,8 @@ import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/gradient_button.dart';
 import '../../domain/entities/admin_user.dart';
 
-/// Status pill: Active (green) · Device pending (amber) · Disabled (grey) — M20.
+/// Status pill (M20): Active (green) · First sign-in pending / Device pending
+/// (amber) · Locked (red) · Disabled (grey).
 class UserStatusBadge extends StatelessWidget {
   final UserStatus status;
   const UserStatusBadge(this.status, {super.key});
@@ -20,6 +21,11 @@ class UserStatusBadge extends StatelessWidget {
         AppColors.predictiveSoft,
         AppColors.predictiveText,
       ),
+      UserStatus.notActivated => (
+        AppColors.predictiveSoft,
+        AppColors.predictiveText,
+      ),
+      UserStatus.locked => (AppColors.failureSoft, AppColors.failure),
       UserStatus.disabled => (AppColors.neutralSoft, AppColors.textLabel),
     };
     return Container(
@@ -36,23 +42,35 @@ class UserStatusBadge extends StatelessWidget {
   }
 }
 
-/// Callbacks for the actions an admin can take on a user. Null [onEdit] /
-/// [onToggleDisabled] hide those actions (user outside the admin's scope).
+/// Callbacks for the actions an admin can take on a user. A null callback
+/// hides that action (user outside the admin's scope, or it doesn't fit the
+/// user's status).
 class AdminUserActions {
   final VoidCallback onDetails;
   final VoidCallback onApprove;
   final VoidCallback? onEdit;
   final VoidCallback? onToggleDisabled;
 
+  /// Locked → Active (L01).
+  final VoidCallback? onUnlock;
+
+  /// Unlinks the user's phone when they change phone (L03).
+  final VoidCallback? onResetDevice;
+
   const AdminUserActions({
     required this.onDetails,
     required this.onApprove,
     this.onEdit,
     this.onToggleDisabled,
+    this.onUnlock,
+    this.onResetDevice,
   });
+
+  bool get hasMenu =>
+      onEdit != null || onToggleDisabled != null || onUnlock != null || onResetDevice != null;
 }
 
-enum _MenuAction { edit, toggleDisabled }
+enum _MenuAction { edit, unlock, resetDevice, toggleDisabled }
 
 /// One user on the Admin list (M20): name + status, "role · station · user id",
 /// a ⋮ menu (Edit, Disable / Enable), and Approve device / Details while the
@@ -66,7 +84,7 @@ class AdminUserCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final pending = user.status == UserStatus.devicePending;
-    final hasMenu = actions.onEdit != null || actions.onToggleDisabled != null;
+    final hasMenu = actions.hasMenu;
     return AppCard(
       margin: const EdgeInsets.only(bottom: 10),
       onTap: actions.onDetails,
@@ -102,6 +120,8 @@ class AdminUserCard extends StatelessWidget {
                     ),
                     onSelected: (a) => switch (a) {
                       _MenuAction.edit => actions.onEdit?.call(),
+                      _MenuAction.unlock => actions.onUnlock?.call(),
+                      _MenuAction.resetDevice => actions.onResetDevice?.call(),
                       _MenuAction.toggleDisabled =>
                         actions.onToggleDisabled?.call(),
                     },
@@ -113,6 +133,24 @@ class AdminUserCard extends StatelessWidget {
                             contentPadding: EdgeInsets.zero,
                             leading: Icon(Icons.edit_outlined),
                             title: Text('Edit'),
+                          ),
+                        ),
+                      if (actions.onUnlock != null)
+                        const PopupMenuItem(
+                          value: _MenuAction.unlock,
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.lock_open_outlined),
+                            title: Text('Unlock'),
+                          ),
+                        ),
+                      if (actions.onResetDevice != null)
+                        const PopupMenuItem(
+                          value: _MenuAction.resetDevice,
+                          child: ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: Icon(Icons.phonelink_erase_outlined),
+                            title: Text('Reset device'),
                           ),
                         ),
                       if (actions.onToggleDisabled != null)
@@ -213,7 +251,11 @@ Future<void> showAdminUserDetails(
   );
 
   String deviceNote() => switch (user.status) {
+    UserStatus.notActivated =>
+      'Temporary password sent by SMS. The account becomes active after the first sign-in.',
     UserStatus.devicePending => 'Mobile device not linked yet. Approve after the user completes the first OTP sign-in (§11.7).',
+    UserStatus.locked =>
+      'Account locked after wrong passwords. Unlock it to let the user sign in again.',
     UserStatus.disabled =>
       'Account disabled: the user can\'t sign in until it is enabled again.',
     UserStatus.active => 'One mobile and one desktop allowed per user (§11.8).',
@@ -256,7 +298,11 @@ Future<void> showAdminUserDetails(
               row('Designation', user.designation),
               row('Jurisdiction', user.jurisdiction),
               row('Authorised mobile', user.mobile),
-              row('Email', user.email),
+              row('Email', user.email.isEmpty ? '—' : user.email),
+              row('Mobile device', user.mobileDevice ?? 'Not linked'),
+              row('Desktop', user.desktopRegistered ? 'Registered' : 'Not registered'),
+              if (user.lastSignIn != null)
+                row('Last sign-in', DateFormats.dateTime(user.lastSignIn!)),
               if (user.organisation != null)
                 row('Organisation', user.organisation!),
               if (user.validUntil != null)

@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/mock/mock_data.dart';
+import '../../../../core/lookups/lookups.dart';
 import '../../../../core/mock/mock_models.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/services/photo_picker_service.dart';
@@ -25,7 +25,8 @@ class RegisterPage extends StatefulWidget {
 
 class _RegisterPageState extends State<RegisterPage> {
   final _formKey = GlobalKey<FormState>();
-  late final PhotoPickerService _photoPicker = widget.photoPicker ?? sl<PhotoPickerService>();
+  late final PhotoPickerService _photoPicker =
+      widget.photoPicker ?? sl<PhotoPickerService>();
   UserRole _role = UserRole.station;
   String? _station;
   String? _photoPath;
@@ -33,7 +34,11 @@ class _RegisterPageState extends State<RegisterPage> {
   void _submit() {
     if (!_formKey.currentState!.validate()) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Request submitted. You will get an SMS once the admin approves it.')),
+      const SnackBar(
+        content: Text(
+          'Request submitted. You will get an SMS once the admin approves it.',
+        ),
+      ),
     );
     context.pop();
   }
@@ -41,7 +46,7 @@ class _RegisterPageState extends State<RegisterPage> {
   @override
   Widget build(BuildContext context) {
     final stations = [
-      for (final z in MockData.zones)
+      for (final z in Lookups.zones)
         for (final d in z.divisions)
           for (final s in d.stations) '${z.zc} / ${d.dc} / ${s.sc}',
     ];
@@ -76,57 +81,70 @@ class _RegisterPageState extends State<RegisterPage> {
     );
   }
 
-  void _goToLogin() => context.canPop() ? context.pop() : context.go(RouteNames.login);
+  void _goToLogin() =>
+      context.canPop() ? context.pop() : context.go(RouteNames.login);
 
   List<Widget> _formFields(List<String> stations) => [
-            ProfilePhotoPicker(
-              photoPath: _photoPath,
-              picker: _photoPicker,
-              onChanged: (path) => setState(() => _photoPath = path),
+    ProfilePhotoPicker(
+      photoPath: _photoPath,
+      picker: _photoPicker,
+      onChanged: (path) => setState(() => _photoPath = path),
+    ),
+    const SizedBox(height: 16),
+    TextFormField(
+      decoration: const InputDecoration(labelText: 'Full name'),
+      validator: (v) => Validators.required(v, 'Name'),
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      decoration: const InputDecoration(
+        labelText: 'Mobile number (registered)',
+      ),
+      keyboardType: TextInputType.phone,
+      validator: (v) => (v == null || v.trim().length != 10)
+          ? 'Enter 10-digit mobile number'
+          : null,
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      decoration: const InputDecoration(labelText: 'Email id'),
+      keyboardType: TextInputType.emailAddress,
+    ),
+    const SizedBox(height: 12),
+    TextFormField(
+      decoration: const InputDecoration(
+        labelText: 'Designation (ESM / JE / SSE / ASTE / DSTE)',
+      ),
+      validator: (v) => Validators.required(v, 'Designation'),
+    ),
+    const SizedBox(height: 16),
+    const Text('User level', style: TextStyle(fontWeight: FontWeight.w600)),
+    const SizedBox(height: 8),
+    Wrap(
+      spacing: 8,
+      children: UserRole.selfSignUp
+          .map(
+            (r) => ChoiceChip(
+              label: Text(r.label),
+              selected: _role == r,
+              onSelected: (_) => setState(() => _role = r),
             ),
-            const SizedBox(height: 16),
-            TextFormField(
-              decoration: const InputDecoration(labelText: 'Full name'),
-              validator: (v) => Validators.required(v, 'Name'),
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              decoration: const InputDecoration(labelText: 'Mobile number (registered)'),
-              keyboardType: TextInputType.phone,
-              validator: (v) => (v == null || v.trim().length != 10) ? 'Enter 10-digit mobile number' : null,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              decoration: const InputDecoration(labelText: 'Email id'),
-              keyboardType: TextInputType.emailAddress,
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              decoration: const InputDecoration(labelText: 'Designation (ESM / JE / SSE / ASTE / DSTE)'),
-              validator: (v) => Validators.required(v, 'Designation'),
-            ),
-            const SizedBox(height: 16),
-            const Text('User level', style: TextStyle(fontWeight: FontWeight.w600)),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              children: UserRole.selfSignUp
-                  .map((r) => ChoiceChip(
-                        label: Text(r.label),
-                        selected: _role == r,
-                        onSelected: (_) => setState(() => _role = r),
-                      ))
-                  .toList(),
-            ),
-            const SizedBox(height: 16),
-            DropdownButtonFormField<String>(
-              initialValue: _station,
-              decoration: const InputDecoration(labelText: 'Jurisdiction (Zone / Division / Station)'),
-              items: stations.map((s) => DropdownMenuItem(value: s, child: Text(s))).toList(),
-              onChanged: (v) => setState(() => _station = v),
-              validator: (v) => v == null ? 'Select jurisdiction' : null,
-            ),
-      ];
+          )
+          .toList(),
+    ),
+    const SizedBox(height: 16),
+    DropdownButtonFormField<String>(
+      initialValue: _station,
+      decoration: const InputDecoration(
+        labelText: 'Jurisdiction (Zone / Division / Station)',
+      ),
+      items: stations
+          .map((s) => DropdownMenuItem(value: s, child: Text(s)))
+          .toList(),
+      onChanged: (v) => setState(() => _station = v),
+      validator: (v) => v == null ? 'Select jurisdiction' : null,
+    ),
+  ];
 }
 
 /// Fixed bottom area: Submit request + "Already have an account? Sign in".
@@ -174,7 +192,10 @@ class _BottomBar extends StatelessWidget {
                       foregroundColor: AppColors.primary,
                       minimumSize: const Size(44, 44),
                       padding: const EdgeInsets.symmetric(horizontal: 6),
-                      textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+                      textStyle: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                     child: const Text('Sign in'),
                   ),

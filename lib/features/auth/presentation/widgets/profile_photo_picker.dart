@@ -51,29 +51,44 @@ class ProfilePhotoPicker extends StatelessWidget {
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (sheetContext) {
-        Widget option(IconData icon, String label, VoidCallback onTap, {Color? color}) => ListTile(
-              leading: Icon(icon, color: color ?? AppColors.primary),
-              title: Text(
-                label,
-                style: TextStyle(fontSize: 15, color: color ?? AppColors.textMain),
-              ),
-              onTap: () {
-                Navigator.of(sheetContext).pop();
-                onTap();
-              },
-            );
+        Widget option(
+          IconData icon,
+          String label,
+          VoidCallback onTap, {
+          Color? color,
+        }) => ListTile(
+          leading: Icon(icon, color: color ?? AppColors.primary),
+          title: Text(
+            label,
+            style: TextStyle(fontSize: 15, color: color ?? AppColors.textMain),
+          ),
+          onTap: () {
+            Navigator.of(sheetContext).pop();
+            onTap();
+          },
+        );
 
         return SafeArea(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              option(Icons.photo_camera_outlined, 'Take photo',
-                  () => _pick(context, PhotoSource.camera)),
-              option(Icons.photo_library_outlined, 'Choose from gallery',
-                  () => _pick(context, PhotoSource.gallery)),
+              option(
+                Icons.photo_camera_outlined,
+                'Take photo',
+                () => _pick(context, PhotoSource.camera),
+              ),
+              option(
+                Icons.photo_library_outlined,
+                'Choose from gallery',
+                () => _pick(context, PhotoSource.gallery),
+              ),
               if (photoPath != null)
-                option(Icons.delete_outline, 'Remove photo', () => onChanged(null),
-                    color: AppColors.failure),
+                option(
+                  Icons.delete_outline,
+                  'Remove photo',
+                  () => onChanged(null),
+                  color: AppColors.failure,
+                ),
               const SizedBox(height: 8),
             ],
           ),
@@ -131,7 +146,11 @@ class ProfilePhotoPicker extends StatelessWidget {
                       shape: BoxShape.circle,
                       border: Border.all(color: Colors.white, width: 2),
                     ),
-                    child: const Icon(Icons.photo_camera_outlined, size: 17, color: Colors.white),
+                    child: const Icon(
+                      Icons.photo_camera_outlined,
+                      size: 17,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ],
@@ -144,14 +163,21 @@ class ProfilePhotoPicker extends StatelessWidget {
           style: TextButton.styleFrom(
             foregroundColor: AppColors.primary,
             minimumSize: const Size(44, 44),
-            textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           child: Text(hasPhoto ? 'Change photo' : 'Add photo'),
         ),
         const Text(
           'Optional. A clear photo of your face helps the admin verify you.',
           textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 12, height: 1.4, color: AppColors.textMuted),
+          style: TextStyle(
+            fontSize: 12,
+            height: 1.4,
+            color: AppColors.textMuted,
+          ),
         ),
       ],
     );

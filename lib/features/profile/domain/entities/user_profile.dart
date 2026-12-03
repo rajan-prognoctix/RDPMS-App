@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 
+import 'registered_device.dart';
+
 /// The signed-in user's profile (User Profile page, side-menu header).
 /// Only [name] and [photoPath] can be changed by the user; the rest is set by
 /// the admin (§11.6) and is read-only in the app.
@@ -14,7 +16,8 @@ class UserProfile extends Equatable {
   final String mobile;
   final String email;
   final String jurisdiction;
-  final String deviceId;
+  /// Devices bound to this account (§11.7–11.8).
+  final List<RegisteredDevice> devices;
   final String vendor;
 
   const UserProfile({
@@ -25,7 +28,7 @@ class UserProfile extends Equatable {
     required this.mobile,
     required this.email,
     required this.jurisdiction,
-    required this.deviceId,
+    required this.devices,
     required this.vendor,
   });
 
@@ -38,7 +41,7 @@ class UserProfile extends Equatable {
         mobile,
         email,
         jurisdiction,
-        deviceId,
+        devices,
         vendor,
       ];
 }

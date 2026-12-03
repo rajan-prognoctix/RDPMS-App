@@ -2,9 +2,10 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/mock/mock_data.dart';
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -13,20 +14,34 @@ import '../../../../core/utils/validators.dart';
 import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/gradient_button.dart';
 import '../../../../core/widgets/labeled_field.dart';
+import '../../../../injection_container.dart';
+import '../../data/models/login_response_model.dart';
+import '../../data/models/otp_models.dart';
+import '../bloc/recovery_bloc.dart';
 
-enum _Step { mobile, otp, details }
+enum _Step { mobile, otp, sent }
 
-/// Forgot User ID: registered mobile → OTP → user details (User ID, name, role…)
-/// → back to Sign in. No design exists on the canvas yet, so this follows the
-/// Forgot password page. Uses mock data until the recovery API is available.
-class ForgotUserIdPage extends StatefulWidget {
-const ForgotUserIdPage({super.key});
+/// Forgot User ID: registered mobile (A02) → OTP (A03) → the server sends the
+/// User ID by SMS (never shown in the app) → back to Sign in. No design exists
+/// on the canvas yet, so this follows the Forgot password page.
+class ForgotUserIdPage extends StatelessWidget {
+  const ForgotUserIdPage({super.key});
 
   @override
-  State<ForgotUserIdPage> createState() => _ForgotUserIdPageState();
+  Widget build(BuildContext context) => BlocProvider(
+    create: (_) => sl<RecoveryBloc>(),
+    child: const _ForgotUserIdView(),
+  );
 }
 
-class _ForgotUserIdPageState extends State<ForgotUserIdPage> {
+class _ForgotUserIdView extends StatefulWidget {
+  const _ForgotUserIdView();
+
+  @override
+  State<_ForgotUserIdView> createState() => _ForgotUserIdViewState();
+}
+
+class _ForgotUserIdViewState extends State<_ForgotUserIdView> {
   static const _otpLength = 6;
   static const _resendSeconds = 30;
 
@@ -55,13 +70,6 @@ class _ForgotUserIdPageState extends State<ForgotUserIdPage> {
     super.dispose();
   }
 
-  /// "98XXXXXX21" style masking of the entered number.
-  String get _maskedMobile {
-    final m = _mobile.text.trim();
-    if (m.length < 4) return m;
-    return '${m.substring(0, 2)}${'X' * (m.length - 4)}${m.substring(m.length - 2)}';
-  }
-
   void _startTimer() {
     _timer?.cancel();
     setState(() => _secondsLeft = _resendSeconds);
@@ -74,25 +82,55 @@ class _ForgotUserIdPageState extends State<ForgotUserIdPage> {
     });
   }
 
+  void _showMessage(String message) => ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
+
+  /// A02 — send an OTP to the entered mobile.
   void _sendOtp() {
     if (!_mobileKey.currentState!.validate()) return;
     FocusScope.of(context).unfocus();
-    setState(() {
-      _step = _Step.otp;
-      _otp.clear();
-      _otpError = null;
-    });
-    _startTimer();
+    context.read<RecoveryBloc>().add(
+      RecoveryOtpRequested(
+        OtpRequestModel.forgotUserId(mobile: _mobile.text.trim()),
+      ),
+    );
   }
 
-  void _verifyOtp() {
-    if (_otp.text != MockData.demoOtp) {
-      setState(() => _otpError = 'Invalid OTP');
-      return;
+  /// A12 — send the same OTP again.
+  void _resend() =>
+      context.read<RecoveryBloc>().add(const RecoveryOtpResendRequested());
+
+  /// A03 — a correct OTP makes the server send the User ID by SMS.
+  void _verifyOtp() =>
+      context.read<RecoveryBloc>().add(RecoveryOtpSubmitted(_otp.text));
+
+  /// Result of the last A02 / A12 / A03 call.
+  void _onRecovery(BuildContext context, RecoveryState state) {
+    final error = state.error;
+    switch (state.action) {
+      case RecoveryAction.sendOtp:
+        if (error != null) return _showMessage(error);
+        setState(() {
+          _step = _Step.otp;
+          _otp.clear();
+          _otpError = null;
+        });
+        _startTimer();
+      case RecoveryAction.resendOtp:
+        if (error != null) return _showMessage(error);
+        _startTimer();
+      case RecoveryAction.verifyOtp:
+        if (error != null) {
+          setState(() => _otpError = error);
+          return;
+        }
+        _timer?.cancel();
+        FocusScope.of(context).unfocus();
+        setState(() => _step = _Step.sent);
+      case RecoveryAction.setPassword || RecoveryAction.none:
+        break;
     }
-    _timer?.cancel();
-    FocusScope.of(context).unfocus();
-    setState(() => _step = _Step.details);
   }
 
   void _goToLogin() => context.go(RouteNames.login);
@@ -108,26 +146,31 @@ class _ForgotUserIdPageState extends State<ForgotUserIdPage> {
       case _Step.otp:
         _timer?.cancel();
         setState(() => _step = _Step.mobile);
-      case _Step.details:
+      case _Step.sent:
         _goToLogin();
     }
   }
 
   // ---------- shared pieces ----------
 
-  OutlineInputBorder _outline(Color color, [double width = 1]) => OutlineInputBorder(
+  OutlineInputBorder _outline(Color color, [double width = 1]) =>
+      OutlineInputBorder(
         borderRadius: BorderRadius.circular(10),
         borderSide: BorderSide(color: color, width: width),
       );
 
-  InputDecoration _decoration({String? hint, Widget? prefixIcon}) => InputDecoration(
+  InputDecoration _decoration({String? hint, Widget? prefixIcon}) =>
+      InputDecoration(
         filled: true,
         fillColor: Colors.white,
         isDense: true,
         hintText: hint,
         hintStyle: AppTextStyles.fieldHint,
         counterText: '',
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
         prefixIcon: prefixIcon,
         enabledBorder: _outline(AppColors.chipBorder),
         focusedBorder: _outline(AppColors.primary, 1.5),
@@ -136,20 +179,28 @@ class _ForgotUserIdPageState extends State<ForgotUserIdPage> {
       );
 
   Widget _heading(String title, Widget subtitle) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: AppColors.navy),
-          ),
-          const SizedBox(height: 6),
-          DefaultTextStyle.merge(
-            style: const TextStyle(fontSize: 15, height: 1.5, color: AppColors.textMuted),
-            child: subtitle,
-          ),
-          const SizedBox(height: 20),
-        ],
-      );
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Text(
+        title,
+        style: const TextStyle(
+          fontSize: 22,
+          fontWeight: FontWeight.w700,
+          color: AppColors.navy,
+        ),
+      ),
+      const SizedBox(height: 6),
+      DefaultTextStyle.merge(
+        style: const TextStyle(
+          fontSize: 15,
+          height: 1.5,
+          color: AppColors.textMuted,
+        ),
+        child: subtitle,
+      ),
+      const SizedBox(height: 20),
+    ],
+  );
 
   Widget _stepIndicator() {
     final current = _step.index;
@@ -160,7 +211,9 @@ class _ForgotUserIdPageState extends State<ForgotUserIdPage> {
           return Expanded(
             child: Container(
               height: 4,
-              margin: EdgeInsets.only(right: i < _Step.values.length - 1 ? 6 : 0),
+              margin: EdgeInsets.only(
+                right: i < _Step.values.length - 1 ? 6 : 0,
+              ),
               decoration: BoxDecoration(
                 color: i <= current ? AppColors.primary : AppColors.track,
                 borderRadius: BorderRadius.circular(2),
@@ -174,50 +227,60 @@ class _ForgotUserIdPageState extends State<ForgotUserIdPage> {
 
   // ---------- step 1: mobile ----------
 
-  List<Widget> _mobileStep() => [
-        _heading(
-          'Forgot User ID?',
-          const Text(
-            'Enter the mobile number registered with your account. We will send an OTP to verify it.',
-          ),
-        ),
-        Form(
-          key: _mobileKey,
-          child: LabeledField(
-            label: 'Registered mobile number',
-            child: TextFormField(
-              controller: _mobile,
-              autofocus: true,
-              keyboardType: TextInputType.phone,
-              maxLength: 10,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-              style: const TextStyle(fontSize: 16, color: AppColors.textMain),
-              decoration: _decoration(
-                hint: 'Enter 10-digit mobile number',
-                prefixIcon: const Icon(Icons.phone_android_outlined, size: 20, color: AppColors.primary),
-              ),
-              validator: Validators.mobile,
-              textInputAction: TextInputAction.done,
-              onFieldSubmitted: (_) => _sendOtp(),
+  List<Widget> _mobileStep(RecoveryState s) => [
+    _heading(
+      'Forgot User ID?',
+      const Text(
+        'Enter the mobile number registered with your account. We will send an OTP to verify it.',
+      ),
+    ),
+    Form(
+      key: _mobileKey,
+      child: LabeledField(
+        label: 'Registered mobile number',
+        child: TextFormField(
+          controller: _mobile,
+          autofocus: true,
+          keyboardType: TextInputType.phone,
+          maxLength: 10,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          style: const TextStyle(fontSize: 16, color: AppColors.textMain),
+          decoration: _decoration(
+            hint: 'Enter 10-digit mobile number',
+            prefixIcon: const Icon(
+              Icons.phone_android_outlined,
+              size: 20,
+              color: AppColors.primary,
             ),
           ),
+          validator: Validators.mobile,
+          textInputAction: TextInputAction.done,
+          onFieldSubmitted: (_) => _sendOtp(),
         ),
-        const SizedBox(height: 12),
-        const Text(
-          'Mobile number changed? Contact your administrator.',
-          style: TextStyle(fontSize: 13, color: AppColors.textMuted),
-        ),
-        const Spacer(),
-        const SizedBox(height: 20),
-        GradientButton(label: 'Send OTP', onPressed: _sendOtp),
-      ];
+      ),
+    ),
+    const SizedBox(height: 12),
+    const Text(
+      'Mobile number changed? Contact your administrator.',
+      style: TextStyle(fontSize: 13, color: AppColors.textMuted),
+    ),
+    const Spacer(),
+    const SizedBox(height: 20),
+    GradientButton(
+      label: 'Send OTP',
+      loading: s.loading,
+      onPressed: _sendOtp,
+    ),
+  ];
 
   // ---------- step 2: OTP ----------
 
   Widget _digitBox(int index) {
     final value = _otp.text;
-    final isActive = _otpFocus.hasFocus &&
-        (index == value.length || (value.length == _otpLength && index == _otpLength - 1));
+    final isActive =
+        _otpFocus.hasFocus &&
+        (index == value.length ||
+            (value.length == _otpLength && index == _otpLength - 1));
     final Color borderColor;
     final double borderWidth;
     if (_otpError != null) {
@@ -254,221 +317,220 @@ class _ForgotUserIdPageState extends State<ForgotUserIdPage> {
   String get _countdown =>
       '${_secondsLeft ~/ 60}:${(_secondsLeft % 60).toString().padLeft(2, '0')}';
 
-  List<Widget> _otpStep() => [
-        _heading(
-          'Enter the OTP',
-          Text.rich(
+  List<Widget> _otpStep(RecoveryState s) => [
+    _heading(
+      'Enter the OTP',
+      Text.rich(
+        TextSpan(
+          text: 'Sent by SMS to ',
+          children: [
             TextSpan(
-              text: 'Sent by SMS to ',
-              children: [
-                TextSpan(
-                  text: _maskedMobile,
-                  style: const TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMain),
+              text: s.sentTo,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.textMain,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+    Semantics(
+      label: 'One-time password',
+      child: Stack(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: List.generate(_otpLength, _digitBox),
+          ),
+          Positioned.fill(
+            child: Opacity(
+              opacity: 0,
+              child: TextField(
+                controller: _otp,
+                focusNode: _otpFocus,
+                autofocus: true,
+                keyboardType: TextInputType.number,
+                maxLength: _otpLength,
+                showCursor: false,
+                enableInteractiveSelection: false,
+                expands: true,
+                maxLines: null,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  counterText: '',
+                  border: InputBorder.none,
                 ),
-              ],
+                onChanged: (_) => setState(() => _otpError = null),
+                onSubmitted: (_) => _verifyOtp(),
+              ),
             ),
           ),
-        ),
-        Semantics(
-          label: 'One-time password',
-          child: Stack(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: List.generate(_otpLength, _digitBox),
-              ),
-              Positioned.fill(
-                child: Opacity(
-                  opacity: 0,
-                  child: TextField(
-                    controller: _otp,
-                    focusNode: _otpFocus,
-                    autofocus: true,
-                    keyboardType: TextInputType.number,
-                    maxLength: _otpLength,
-                    showCursor: false,
-                    enableInteractiveSelection: false,
-                    expands: true,
-                    maxLines: null,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    decoration: const InputDecoration(counterText: '', border: InputBorder.none),
-                    onChanged: (_) => setState(() => _otpError = null),
-                    onSubmitted: (_) => _verifyOtp(),
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        if (_otpError != null) ...[
-          const SizedBox(height: 8),
-          Text(_otpError!, style: const TextStyle(fontSize: 13, color: AppColors.failure)),
         ],
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            if (_secondsLeft > 0)
-              Text(
-                'Resend OTP in $_countdown',
-                style: const TextStyle(fontSize: 14, color: AppColors.textMuted),
-              )
-            else
-              TextButton(
-                onPressed: _startTimer,
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.primary,
-                  padding: EdgeInsets.zero,
-                  minimumSize: const Size(44, 44),
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                ),
-                child: const Text('Resend OTP'),
-              ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        const Text(
-          'Demo OTP: ${MockData.demoOtp}',
-          style: TextStyle(fontSize: 12, color: AppColors.textMuted),
-        ),
-        const Spacer(),
-        const SizedBox(height: 20),
-        GradientButton(
-          label: 'Verify OTP',
-          onPressed: _otp.text.length == _otpLength ? _verifyOtp : null,
-        ),
-      ];
-
-  // ---------- step 3: user details ----------
-
-  Widget _detailRow(String label, String value, {bool emphasise = false}) => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            SizedBox(
-              width: 110,
-              child: Text(label, style: const TextStyle(fontSize: 14, color: AppColors.textMuted)),
-            ),
-            Expanded(
-              child: Text(
-                value,
-                style: TextStyle(
-                  fontSize: emphasise ? 16 : 14,
-                  fontWeight: emphasise ? FontWeight.w700 : FontWeight.w500,
-                  color: emphasise ? AppColors.navy : AppColors.textMain,
-                ),
+      ),
+    ),
+    if (_otpError != null) ...[
+      const SizedBox(height: 8),
+      Text(
+        _otpError!,
+        style: const TextStyle(fontSize: 13, color: AppColors.failure),
+      ),
+    ],
+    const SizedBox(height: 12),
+    Row(
+      children: [
+        if (_secondsLeft > 0)
+          Text(
+            'Resend OTP in $_countdown',
+            style: const TextStyle(fontSize: 14, color: AppColors.textMuted),
+          )
+        else
+          TextButton(
+            onPressed: _resend,
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.primary,
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(44, 44),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              textStyle: const TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
               ),
             ),
-          ],
-        ),
-      );
+            child: const Text('Resend OTP'),
+          ),
+      ],
+    ),
+    // Only while the mock API is used (never with the real backend).
+    if (AppConstants.showDemoData) ...[
+      const SizedBox(height: 4),
+      const Text(
+        'Demo OTP: ${LoginResponseModel.mockOtp}',
+        style: TextStyle(fontSize: 12, color: AppColors.textMuted),
+      ),
+    ],
+    const Spacer(),
+    const SizedBox(height: 20),
+    GradientButton(
+      label: 'Verify OTP',
+      loading: s.loading,
+      onPressed: _otp.text.length == _otpLength ? _verifyOtp : null,
+    ),
+  ];
 
-  List<Widget> _detailsStep() => [
-        _heading(
-          'Your account details',
-          const Text('Use this User ID to sign in.'),
-        ),
-        AppCard(
-          margin: EdgeInsets.zero,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+  // ---------- step 3: user ID sent ----------
+
+  /// A03 sends the User ID by SMS; it is never shown in the app.
+  List<Widget> _sentStep(RecoveryState s) => [
+    _heading(
+      'User ID sent',
+      const Text('Use the User ID from the SMS to sign in.'),
+    ),
+    AppCard(
+      margin: EdgeInsets.zero,
+      child: Row(
+        children: [
+          const Icon(Icons.sms_outlined, color: AppColors.primary),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text.rich(
+              TextSpan(
+                text: 'Your User ID has been sent by SMS to ',
                 children: [
-                  const Icon(Icons.badge_outlined, color: AppColors.primary),
-                  const SizedBox(width: 10),
-                  const Text('User ID', style: TextStyle(fontSize: 14, color: AppColors.textMuted)),
-                  const Spacer(),
-                  const SelectableText(
-                    MockData.userId,
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: AppColors.navy),
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.copy_outlined, size: 18),
-                    color: AppColors.primary,
-                    tooltip: 'Copy User ID',
-                    onPressed: () {
-                      Clipboard.setData(const ClipboardData(text: MockData.userId));
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(const SnackBar(content: Text('User ID copied')));
-                    },
+                  TextSpan(
+                    text:
+                        s.userIdSentTo ?? s.sentTo,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.textMain,
+                    ),
                   ),
                 ],
               ),
-              const Divider(height: 20, color: AppColors.border),
-              _detailRow('Name', MockData.userName),
-              _detailRow('Designation', MockData.userDesignation),
-              _detailRow('Role', MockData.userRole.label),
-              _detailRow('Jurisdiction', MockData.userJurisdiction),
-              _detailRow('Mobile', _maskedMobile),
-              _detailRow('Email', MockData.userEmail),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            const Text(
-              'Forgot your password too?',
-              style: TextStyle(fontSize: 14, color: AppColors.textMuted),
-            ),
-            TextButton(
-              onPressed: () => context.pushReplacement(RouteNames.forgotPassword),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.primary,
-                minimumSize: const Size(44, 44),
-                padding: const EdgeInsets.symmetric(horizontal: 4),
-                textStyle: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                fontSize: 14,
+                height: 1.5,
+                color: AppColors.textMuted,
               ),
-              child: const Text('Reset it'),
             ),
-          ],
+          ),
+        ],
+      ),
+    ),
+    const SizedBox(height: 12),
+    Row(
+      children: [
+        const Text(
+          'Forgot your password too?',
+          style: TextStyle(fontSize: 14, color: AppColors.textMuted),
         ),
-        const Spacer(),
-        const SizedBox(height: 20),
-        GradientButton(
-          label: 'Go to Sign in',
-          leadingIcon: Icons.login,
-          onPressed: _goToLogin,
+        TextButton(
+          onPressed: () => context.pushReplacement(RouteNames.forgotPassword),
+          style: TextButton.styleFrom(
+            foregroundColor: AppColors.primary,
+            minimumSize: const Size(44, 44),
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            textStyle: const TextStyle(
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          child: const Text('Reset it'),
         ),
-      ];
+      ],
+    ),
+    const Spacer(),
+    const SizedBox(height: 20),
+    GradientButton(
+      label: 'Go to Sign in',
+      leadingIcon: Icons.login,
+      onPressed: _goToLogin,
+    ),
+  ];
 
   @override
   Widget build(BuildContext context) {
+    // Rebuilds the buttons' spinner while a call is running.
+    final state = context.watch<RecoveryBloc>().state;
     final children = switch (_step) {
-      _Step.mobile => _mobileStep(),
-      _Step.otp => _otpStep(),
-      _Step.details => _detailsStep(),
+      _Step.mobile => _mobileStep(state),
+      _Step.otp => _otpStep(state),
+      _Step.sent => _sentStep(state),
     };
 
-    return PopScope(
-      canPop: _step == _Step.mobile,
-      onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _back();
-      },
-      child: Scaffold(
-        backgroundColor: AppColors.surfaceMuted,
-        appBar: AppBar(
-          leading: IconButton(
-            icon: const Icon(Icons.arrow_back),
-            tooltip: 'Back',
-            onPressed: _back,
+    // Moves to the next step, or shows the error, when a call finishes.
+    return BlocListener<RecoveryBloc, RecoveryState>(
+      listenWhen: (prev, curr) => prev.status != curr.status && curr.finished,
+      listener: _onRecovery,
+      child: PopScope(
+        canPop: _step == _Step.mobile,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _back();
+        },
+        child: Scaffold(
+          backgroundColor: AppColors.surfaceMuted,
+          appBar: AppBar(
+            leading: IconButton(
+              icon: const Icon(Icons.arrow_back),
+              tooltip: 'Back',
+              onPressed: _back,
+            ),
+            title: const Text('Forgot User ID'),
           ),
-          title: const Text('Forgot User ID'),
-        ),
-        body: SafeArea(
-          top: false,
-          child: LayoutBuilder(
-            builder: (context, constraints) => SingleChildScrollView(
-              padding: AppSpacing.screenPadding,
-              child: ConstrainedBox(
-                constraints: BoxConstraints(minHeight: constraints.maxHeight - 48),
-                child: IntrinsicHeight(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [_stepIndicator(), ...children],
+          body: SafeArea(
+            top: false,
+            child: LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                padding: AppSpacing.screenPadding,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    minHeight: constraints.maxHeight - 48,
+                  ),
+                  child: IntrinsicHeight(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [_stepIndicator(), ...children],
+                    ),
                   ),
                 ),
               ),

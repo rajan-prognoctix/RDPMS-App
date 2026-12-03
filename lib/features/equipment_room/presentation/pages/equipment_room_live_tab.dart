@@ -1,52 +1,95 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/mock/mock_data.dart';
-import '../../../../core/mock/mock_models.dart';
+import '../../../../core/auth/jurisdiction.dart';
+import '../../../../core/network/search_filter_request.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_data_table.dart';
 import '../../../../core/widgets/app_dropdown.dart';
+import '../../../../core/widgets/app_loader.dart';
+import '../../../../core/widgets/common_widgets.dart';
 import '../../../../core/widgets/filter_bar.dart';
+import '../../../../injection_container.dart';
+import '../../domain/entities/equipment_room_reading.dart';
+import '../bloc/equipment_room_live_bloc.dart';
 
-/// Equipment Room Live (Annex E §10.1, Annex G).
-class EquipmentRoomLiveTab extends StatefulWidget {
+/// Equipment Room Live (Annex E §10.1, Annex G), from I01.
+class EquipmentRoomLiveTab extends StatelessWidget {
   const EquipmentRoomLiveTab({super.key});
 
   @override
-  State<EquipmentRoomLiveTab> createState() => _EquipmentRoomLiveTabState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => sl<EquipmentRoomLiveBloc>(),
+      child: const _EquipmentRoomLiveView(),
+    );
+  }
 }
 
-class _EquipmentRoomLiveTabState extends State<EquipmentRoomLiveTab> {
-  LocationFilter _location = const LocationFilter();
+class _EquipmentRoomLiveView extends StatefulWidget {
+  const _EquipmentRoomLiveView();
+
+  @override
+  State<_EquipmentRoomLiveView> createState() => _EquipmentRoomLiveViewState();
+}
+
+class _EquipmentRoomLiveViewState extends State<_EquipmentRoomLiveView> {
   String _view = 'Cards';
+  bool _started = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // FilterBar reports a restricted jurisdiction itself; otherwise load all here.
+    if (!_started) {
+      _started = true;
+      if (!Jurisdiction.of(context).isRestricted) _search(const LocationFilter());
+    }
+  }
+
+  void _search(LocationFilter location) =>
+      context.read<EquipmentRoomLiveBloc>().add(EquipmentRoomLiveRequested(SearchFilterRequest.fromLocation(location)));
 
   @override
   Widget build(BuildContext context) {
-    final rooms = MockData.equipmentRooms.where((r) => _location.matchesStation(r.sc)).toList();
+    final state = context.watch<EquipmentRoomLiveBloc>().state;
+    final rooms = state.readings;
+
     return ListView(
       children: [
         FilterBar(
           extraFilters: [
             ViewToggle(options: const ['Cards', 'Table'], selected: _view, onChanged: (v) => setState(() => _view = v)),
           ],
-          onSearch: (l) => setState(() => _location = l),
+          onSearch: _search,
         ),
         Padding(
           padding: AppSpacing.screenPadding,
-          child: _view == 'Table'
-              ? AppDataTable(
-                  columns: const ['Station', 'Equipment Room', 'Temp (°C)', 'Humidity (%)', 'Open/Close'],
-                  rows: rooms
-                      .map((r) => <Object>[
-                            r.sc, r.roomTypeCode, r.temperature, r.humidity,
-                            r.doorOpen == null ? '—' : (r.doorOpen! ? 'Open' : 'Close'),
-                          ])
-                      .toList(),
-                )
-              : Column(children: rooms.map((r) => _RoomCard(r)).toList()),
+          child: _body(state, rooms),
         ),
       ],
     );
+  }
+
+  Widget _body(EquipmentRoomLiveState state, List<EquipmentRoomReading>? rooms) {
+    if (rooms == null) {
+      return state.loading
+          ? const AppLoader()
+          : EmptyState(state.error ?? 'No data', icon: Icons.error_outline);
+    }
+    if (_view == 'Table') {
+      return AppDataTable(
+        columns: const ['Station', 'Equipment Room', 'Temp (°C)', 'Humidity (%)', 'Open/Close'],
+        rows: rooms
+            .map((r) => <Object>[
+                  r.station, r.roomType, r.temperature, r.humidity,
+                  r.doorOpen == null ? '—' : (r.doorOpen! ? 'Open' : 'Close'),
+                ])
+            .toList(),
+      );
+    }
+    return Column(children: rooms.map((r) => _RoomCard(r)).toList());
   }
 }
 
@@ -67,9 +110,8 @@ class _RoomCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('${r.sc} · ${MockData.roomTypeNames[r.roomTypeCode]}',
-                      style: const TextStyle(fontWeight: FontWeight.w700)),
-                  Text(r.roomTypeCode, style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                  Text('${r.station} · ${r.roomName}', style: const TextStyle(fontWeight: FontWeight.w700)),
+                  Text(r.roomType, style: const TextStyle(fontSize: 12, color: Colors.black54)),
                 ],
               ),
             ),

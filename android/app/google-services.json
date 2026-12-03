@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "148745030533",
+    "project_id": "rdpms-28114",
+    "storage_bucket": "rdpms-28114.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:148745030533:android:53be9846dbaf6b2c9b52ec",
+        "android_client_info": {
+          "package_name": "ai.prognostix.rdpms"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBTGZtd6d-_qccRWtwgbaLRojeKZOKQHQU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:148745030533:android:66af1bec4d7fd5839b52ec",
+        "android_client_info": {
+          "package_name": "com.example.rdpms_app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBTGZtd6d-_qccRWtwgbaLRojeKZOKQHQU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

@@ -1,6 +1,6 @@
 import 'package:flutter/widgets.dart';
 
-import '../mock/mock_data.dart';
+import '../lookups/lookups.dart';
 import '../mock/mock_models.dart';
 import '../widgets/filter_bar.dart';
 
@@ -31,7 +31,7 @@ class Jurisdiction {
         .where((s) => s.isNotEmpty)
         .toList();
     final levels = switch (role) {
-      UserRole.admin || UserRole.headQuarter => 1,
+      UserRole.headQuarter => 1,
       UserRole.division || UserRole.guest => 2,
       UserRole.station => 3,
     };
@@ -42,7 +42,7 @@ class Jurisdiction {
   bool get isRestricted => zc != null;
 
   /// Zones the user can pick.
-  List<Zone> get zones => MockData.zones.where((z) => zc == null || z.zc == zc).toList();
+  List<Zone> get zones => Lookups.zones.where((z) => zc == null || z.zc == zc).toList();
 
   /// Divisions the user can pick, within [zone] (null = all allowed zones).
   List<Division> divisionsIn(Zone? zone) => [

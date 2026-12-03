@@ -3,7 +3,6 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_constants.dart';
-import '../../../../core/mock/mock_data.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -13,7 +12,7 @@ import '../../../../core/widgets/user_avatar.dart';
 import '../../../../core/auth/user_role.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
-import '../../../profile/presentation/cubit/profile_cubit.dart';
+import '../../../profile/presentation/bloc/profile_bloc.dart';
 
 /// Left side menu for the bottom-navigation tabs: user profile header (same
 /// navy gradient as the Login header), the "Others" pages (Annex G: Admin,
@@ -122,8 +121,8 @@ class _ProfileHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final topInset = MediaQuery.paddingOf(context).top;
     // Name and photo as edited on the User Profile page.
-    final profile = context.select((ProfileCubit c) => c.state.profile);
-    final name = profile?.name ?? MockData.userName;
+    final profile = context.select((ProfileBloc b) => b.state.profile);
+    final name = profile?.name ?? '';
 
     return Semantics(
       button: true,
@@ -175,13 +174,13 @@ class _ProfileHeader extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${profile?.designation ?? MockData.userDesignation} · '
+                      '${profile?.designation ?? ''} · '
                       '${context.watchRole().label} level user',
                       style: const TextStyle(color: AppColors.onNavyMuted, fontSize: 13),
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      profile?.jurisdiction ?? MockData.userJurisdiction,
+                      profile?.jurisdiction ?? '',
                       style: const TextStyle(color: AppColors.onNavyMuted, fontSize: 13),
                     ),
                   ],

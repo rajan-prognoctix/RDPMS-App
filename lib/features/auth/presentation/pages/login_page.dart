@@ -2,12 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
+
 import '../../../../core/constants/app_constants.dart';
-import '../../../../core/mock/mock_data.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/track_art_painter.dart';
+import '../../../profile/presentation/bloc/profile_bloc.dart';
 import '../bloc/auth_bloc.dart';
 import '../widgets/login_form.dart';
 
@@ -22,15 +23,31 @@ class LoginPage extends StatelessWidget {
 
     return MultiBlocListener(
       listeners: [
+        // A01 reply: known phone → Dashboard; new phone → OTP; first sign-in
+        // → set a new password.
         BlocListener<AuthBloc, AuthState>(
-          listenWhen: (prev, curr) => prev is AuthLoading && curr is Authenticated,
-          listener: (context, _) => context.go(RouteNames.otp),
+          listenWhen: (prev, curr) => prev is AuthLoading,
+          listener: (context, state) {
+            switch (state) {
+              case Authenticated():
+                context.read<ProfileBloc>().add(const ProfileRequested());
+                context.go(RouteNames.dashboard);
+              case OtpRequired():
+                context.go(RouteNames.otp);
+              case PasswordChangeRequired(:final resetToken):
+                context.push(RouteNames.forgotPassword, extra: resetToken);
+              default:
+                break;
+            }
+          },
         ),
         BlocListener<AuthBloc, AuthState>(
           listenWhen: (_, curr) => curr is AuthError,
           listener: (context, state) => ScaffoldMessenger.of(context)
             ..hideCurrentSnackBar()
-            ..showSnackBar(SnackBar(content: Text((state as AuthError).message))),
+            ..showSnackBar(
+              SnackBar(content: Text((state as AuthError).message)),
+            ),
         ),
       ],
       child: AnnotatedRegion<SystemUiOverlayStyle>(
@@ -94,7 +111,9 @@ class _Header extends StatelessWidget {
         decoration: BoxDecoration(gradient: AppColors.headerGradient),
         child: Stack(
           children: [
-            const Positioned.fill(child: CustomPaint(painter: TrackArtPainter())),
+            const Positioned.fill(
+              child: CustomPaint(painter: TrackArtPainter()),
+            ),
             Padding(
               padding: EdgeInsets.fromLTRB(
                 AppSpacing.screen,
@@ -106,11 +125,16 @@ class _Header extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 12,
+                    ),
                     decoration: BoxDecoration(
                       gradient: AppColors.buttonGradient,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.35)),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.35),
+                      ),
                       boxShadow: [
                         BoxShadow(
                           color: AppColors.primaryLight.withValues(alpha: 0.45),
@@ -153,8 +177,11 @@ class _Header extends StatelessWidget {
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          MockData.vendorName,
-                          style: const TextStyle(color: AppColors.onNavyMuted, fontSize: 14),
+                          AppConstants.vendorName,
+                          style: const TextStyle(
+                            color: AppColors.onNavyMuted,
+                            fontSize: 14,
+                          ),
                         ),
                       ),
                     ],
@@ -194,13 +221,21 @@ class _FormCard extends StatelessWidget {
         children: [
           Text(
             'Welcome back',
-            style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700, color: AppColors.navy),
+            style: TextStyle(
+              fontSize: 20,
+              fontWeight: FontWeight.w700,
+              color: AppColors.navy,
+            ),
           ),
           SizedBox(height: 6),
           Text(
             'Sign in with your User ID and password. A one-time OTP will be sent to your '
             'registered mobile to link this device. Your account can be used on only one mobile device and one laptop device.',
-            style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.textMuted),
+            style: TextStyle(
+              fontSize: 13,
+              height: 1.5,
+              color: AppColors.textMuted,
+            ),
           ),
           SizedBox(height: 30),
           LoginForm(),
@@ -214,24 +249,28 @@ class _FormCard extends StatelessWidget {
 class _LegalLine extends StatelessWidget {
   const _LegalLine();
 
-  static const _textStyle = TextStyle(fontSize: 12, height: 1.5, color: AppColors.textMuted);
+  static const _textStyle = TextStyle(
+    fontSize: 12,
+    height: 1.5,
+    color: AppColors.textMuted,
+  );
 
   Widget _link(BuildContext context, String label, String route) => InkWell(
-        onTap: () => context.push(route),
-        borderRadius: BorderRadius.circular(4),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: Text(
-            label,
-            style: _textStyle.copyWith(
-              color: AppColors.primary,
-              fontWeight: FontWeight.w600,
-              decoration: TextDecoration.underline,
-              decorationColor: AppColors.primary,
-            ),
-          ),
+    onTap: () => context.push(route),
+    borderRadius: BorderRadius.circular(4),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: Text(
+        label,
+        style: _textStyle.copyWith(
+          color: AppColors.primary,
+          fontWeight: FontWeight.w600,
+          decoration: TextDecoration.underline,
+          decorationColor: AppColors.primary,
         ),
-      );
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {

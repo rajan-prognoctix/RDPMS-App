@@ -1,43 +1,71 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 
-import '../../../../core/mock/mock_data.dart';
-import '../../../../core/mock/mock_models.dart';
+import '../../../../core/network/search_filter_request.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/app_data_table.dart';
+import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/common_widgets.dart';
 import '../../../../core/widgets/filter_bar.dart';
-import '../../../../core/widgets/gradient_button.dart';
+import '../../../../injection_container.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
+import '../../domain/entities/performance.dart';
+import '../bloc/performance_bloc.dart';
+import '../widgets/actual_failure_sheet.dart';
 
-/// Performance of RDPMS (§14, Annex D §15, Annex E §12). Target > 60 %.
-class PerformancePage extends StatefulWidget {
+/// Performance of RDPMS (§14, Annex D §15, Annex E §12, K01). Target > 60 %.
+class PerformancePage extends StatelessWidget {
   const PerformancePage({super.key});
 
   @override
-  State<PerformancePage> createState() => _PerformancePageState();
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (_) => sl<PerformanceBloc>(),
+      child: const _PerformanceView(),
+    );
+  }
 }
 
-class _PerformancePageState extends State<PerformancePage> {
-  LocationFilter _location = const LocationFilter();
+class _PerformanceView extends StatefulWidget {
+  const _PerformanceView();
+
+  @override
+  State<_PerformanceView> createState() => _PerformanceViewState();
+}
+
+class _PerformanceViewState extends State<_PerformanceView> {
   DateTimeRange _range = defaultRange(30);
 
+  void _search(LocationFilter location) {
+    context.read<PerformanceBloc>().add(PerformanceRequested(
+          SearchFilterRequest.fromLocation(location, from: _range.start, to: _range.end),
+        ));
+  }
+
   Widget _pct(double v) => Text(
-    '${v.toStringAsFixed(2)}%',
-    style: TextStyle(
-      color: v > 60 ? AppColors.healthy : AppColors.failure,
-      fontWeight: FontWeight.w700,
-    ),
-  );
+        '${v.toStringAsFixed(2)}%',
+        style: TextStyle(
+          color: v > 60 ? AppColors.healthy : AppColors.failure,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+
+  /// Overall % over all rows: (T + PT) × 100 / total.
+  static double _overall(
+    List<Performance> rows,
+    int Function(Performance) good,
+    int Function(Performance) total,
+  ) {
+    final sumTotal = rows.fold<int>(0, (s, r) => s + total(r));
+    if (sumTotal == 0) return 0;
+    return rows.fold<int>(0, (s, r) => s + good(r)) * 100 / sumTotal;
+  }
 
   @override
   Widget build(BuildContext context) {
-    final rows = MockData.performance
-        .where((p) => _location.matches(zc: p.zc, dc: p.dc, sc: p.sc))
-        .toList();
-    double avg(double Function(StationPerformance) f) =>
-        rows.isEmpty ? 0 : rows.map(f).reduce((a, b) => a + b) / rows.length;
+    final state = context.watch<PerformanceBloc>().state;
+    final rows = state.rows;
 
     return SafeArea(
       top: false,
@@ -47,7 +75,7 @@ class _PerformancePageState extends State<PerformancePage> {
           actions: [
             if (context.watchRole().canEnterActualFailures)
               TextButton.icon(
-                onPressed: () => _showActualFailureEntry(context),
+                onPressed: () => showActualFailureSheet(context),
                 icon: const Icon(Icons.add_task),
                 label: const Text('Actual Failure entry'),
               ),
@@ -62,53 +90,58 @@ class _PerformancePageState extends State<PerformancePage> {
                   onChanged: (r) => setState(() => _range = r),
                 ),
               ],
-              onSearch: (l) => setState(() => _location = l),
+              onSearch: _search,
             ),
             Padding(
               padding: AppSpacing.screenPadding,
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _KpiCard(
-                    '% (T+PT) Failure alerts out of total failure alerts',
-                    avg((p) => p.failAlertPer),
-                  ),
-                  const SizedBox(height: 8),
-                  _KpiCard(
-                    '% (T+PT) Predictive alerts out of total predictive alerts',
-                    avg((p) => p.predAlertPer),
-                  ),
-                  const SizedBox(height: 8),
-                  _KpiCard(
-                    '% (T+PT) Failure alerts out of actual failures at station',
-                    avg((p) => p.actualFailAlertPer),
-                  ),
-                  const SectionTitle(
-                    'Station-wise',
-                    trailing: DownloadButton(),
-                  ),
-                  AppDataTable(
-                    columns: const [
-                      'Zone',
-                      'Division',
-                      'Station',
-                      'Failure alert %',
-                      'Predictive alert %',
-                      'Actual failure %',
-                    ],
-                    rows: rows
-                        .map(
-                          (p) => <Object>[
-                            p.zc,
-                            p.dc,
-                            p.sc,
-                            _pct(p.failAlertPer),
-                            _pct(p.predAlertPer),
-                            _pct(p.actualFailAlertPer),
-                          ],
-                        )
-                        .toList(),
-                  ),
+                  if (rows == null && state.loading) const AppLoader(),
+                  if (rows == null && !state.loading)
+                    EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
+                  if (rows != null) ...[
+                    _KpiCard(
+                      '% (T+PT) Failure alerts out of total failure alerts',
+                      _overall(rows, (p) => p.failureTrue, (p) => p.failureAlerts),
+                    ),
+                    const SizedBox(height: 8),
+                    _KpiCard(
+                      '% (T+PT) Predictive alerts out of total predictive alerts',
+                      _overall(rows, (p) => p.predictiveTrue, (p) => p.predictiveAlerts),
+                    ),
+                    const SizedBox(height: 8),
+                    _KpiCard(
+                      '% (T+PT) Failure alerts out of actual failures at station',
+                      _overall(rows, (p) => p.actualAlerted, (p) => p.actualFailures),
+                    ),
+                    const SectionTitle(
+                      'Station-wise',
+                      trailing: DownloadButton(),
+                    ),
+                    AppDataTable(
+                      columns: const [
+                        'Zone',
+                        'Division',
+                        'Station',
+                        'Failure alert %',
+                        'Predictive alert %',
+                        'Actual failure %',
+                      ],
+                      rows: rows
+                          .map(
+                            (p) => <Object>[
+                              p.zone,
+                              p.division,
+                              p.station,
+                              _pct(p.failurePct),
+                              _pct(p.predictivePct),
+                              _pct(p.actualPct),
+                            ],
+                          )
+                          .toList(),
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   const Text(
                     'Target: > 60% for all three, 6 months after commissioning.',
@@ -116,69 +149,6 @@ class _PerformancePageState extends State<PerformancePage> {
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  /// Nominated railway staff enter actual signal failures asset-wise (Annex E §12).
-  void _showActualFailureEntry(BuildContext context) {
-    String? asset;
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      showDragHandle: true,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(
-          AppSpacing.screen,
-          0,
-          AppSpacing.screen,
-          MediaQuery.viewInsetsOf(ctx).bottom + AppSpacing.screen,
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Actual failure entry',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 12),
-            DropdownButtonFormField<String>(
-              decoration: const InputDecoration(labelText: 'Asset'),
-              items: MockData.assets
-                  .map(
-                    (a) => DropdownMenuItem(
-                      value: '${a.sc} ${a.assetNumberCode}',
-                      child: Text('${a.sc} · ${a.assetNumberCode}'),
-                    ),
-                  )
-                  .toList(),
-              onChanged: (v) => asset = v,
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              decoration: const InputDecoration(
-                labelText: 'Number of actual failures (today)',
-              ),
-              keyboardType: TextInputType.number,
-              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            ),
-            const SizedBox(height: 16),
-            GradientButton(
-              label: 'Save',
-              onPressed: () {
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Actual failures saved${asset == null ? '' : ' for $asset'}',
-                    ),
-                  ),
-                );
-              },
             ),
           ],
         ),

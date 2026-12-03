@@ -13,11 +13,9 @@ class ErrorMessages {
   /// `true` only in debug builds.
   static const bool showDetails = kDebugMode;
 
-  static const network =
-      'Unable to connect to the server. Please check your internet connection and try again.';
+  static const network = 'Unable to connect to the server. Please check your internet connection and try again.';
   static const server = 'Something went wrong. Please try again later.';
-  static const unexpectedResponse =
-      'Received an unexpected response from the server. Please try again later.';
+  static const unexpectedResponse = 'Received an unexpected response from the server. Please try again later.';
 
   /// Returns [detail] in debug builds and [generic] otherwise.
   static String pick(String detail, String generic) => showDetails ? detail : generic;

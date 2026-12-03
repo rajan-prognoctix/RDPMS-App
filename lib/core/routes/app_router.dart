@@ -5,7 +5,7 @@ import 'package:rdpms_app/features/profile/presentation/pages/edit_profile_page.
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../features/admin/domain/entities/admin_user.dart';
-import '../../features/admin/presentation/cubit/admin_cubit.dart';
+import '../../features/admin/presentation/bloc/admin_bloc.dart';
 import '../../features/admin/presentation/pages/admin_page.dart';
 import '../../features/admin/presentation/pages/create_user_page.dart';
 import '../../injection_container.dart';
@@ -13,6 +13,8 @@ import '../../features/alerts/presentation/pages/alert_detail_page.dart';
 import '../../features/alerts/presentation/pages/alerts_page.dart';
 import '../../features/asset/presentation/pages/asset_detail_page.dart';
 import '../../features/asset/presentation/pages/asset_utilization_page.dart';
+import '../../features/auth/presentation/bloc/change_password_bloc.dart';
+import '../../features/auth/presentation/pages/change_password_page.dart';
 import '../../features/auth/presentation/pages/forgot_password_page.dart';
 import '../../features/auth/presentation/pages/forgot_user_id_page.dart';
 import '../../features/auth/presentation/pages/login_page.dart';
@@ -21,6 +23,7 @@ import '../../features/auth/presentation/pages/register_page.dart';
 import '../../features/legal/presentation/pages/legal_page.dart';
 import '../../features/dashboard/presentation/pages/dashboard_page.dart';
 import '../../features/equipment_room/presentation/pages/equipment_room_page.dart';
+import '../../features/notifications/presentation/pages/notifications_page.dart';
 import '../../features/performance/presentation/pages/performance_page.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/rdpms_health/presentation/pages/health_page.dart';
@@ -29,6 +32,9 @@ import '../../features/telemetry/presentation/pages/telemetry_page.dart';
 import 'route_names.dart';
 
 final _rootKey = GlobalKey<NavigatorState>();
+
+/// Root navigator, for UI started outside a page (push alert dialogs).
+GlobalKey<NavigatorState> get rootNavigatorKey => _rootKey;
 
 final appRouter = GoRouter(
   navigatorKey: _rootKey,
@@ -39,7 +45,11 @@ final appRouter = GoRouter(
     GoRoute(path: RouteNames.login, builder: (_, _) => const LoginPage()),
     GoRoute(path: RouteNames.otp, builder: (_, _) => const OtpPage()),
     GoRoute(path: RouteNames.register, builder: (_, _) => const RegisterPage()),
-    GoRoute(path: RouteNames.forgotPassword, builder: (_, _) => const ForgotPasswordPage()),
+    // extra: reset token from the first sign-in (skip to the new password step).
+    GoRoute(
+      path: RouteNames.forgotPassword,
+      builder: (_, state) => ForgotPasswordPage(resetToken: state.extra as String?),
+    ),
     GoRoute(path: RouteNames.forgotUserId, builder: (_, _) => const ForgotUserIdPage()),
     GoRoute(
       path: RouteNames.privacyPolicy,
@@ -87,25 +97,34 @@ final appRouter = GoRouter(
     GoRoute(
       path: RouteNames.adminCreateUser,
       parentNavigatorKey: _rootKey,
-      // Shares the Admin page's cubit so the list refreshes after creating a user.
+      // Shares the Admin page's bloc so the list refreshes after creating a user.
       builder: (_, state) {
-        final cubit = state.extra;
-        return cubit is AdminCubit
-            ? BlocProvider.value(value: cubit, child: const CreateUserPage())
-            : BlocProvider(create: (_) => sl<AdminCubit>()..load(), child: const CreateUserPage());
+        final bloc = state.extra;
+        return bloc is AdminBloc
+            ? BlocProvider.value(value: bloc, child: const CreateUserPage())
+            : BlocProvider(create: (_) => sl<AdminBloc>()..add(const AdminRequested()), child: const CreateUserPage());
       },
     ),
     GoRoute(
       path: RouteNames.adminEditUser,
       parentNavigatorKey: _rootKey,
-      // extra = (AdminCubit, AdminUser): edit that user with the Admin page's cubit.
+      // extra = (AdminBloc, AdminUser): edit that user with the Admin page's bloc.
       builder: (_, state) => switch (state.extra) {
-        (final AdminCubit cubit, final AdminUser user) =>
-          BlocProvider.value(value: cubit, child: CreateUserPage(initial: user)),
+        (final AdminBloc bloc, final AdminUser user) =>
+          BlocProvider.value(value: bloc, child: CreateUserPage(initial: user)),
         _ => const AdminPage(),
       },
     ),
     GoRoute(path: RouteNames.profile, parentNavigatorKey: _rootKey, builder: (_, _) => const ProfilePage()),
     GoRoute(path: RouteNames.editProfile, parentNavigatorKey: _rootKey, builder: (_, _) => const EditProfilePage()),
+    GoRoute(path: RouteNames.notifications, parentNavigatorKey: _rootKey, builder: (_, _) => const NotificationsPage()),
+    GoRoute(
+      path: RouteNames.changePassword,
+      parentNavigatorKey: _rootKey,
+      builder: (_, _) => BlocProvider(
+        create: (_) => sl<ChangePasswordBloc>(),
+        child: const ChangePasswordPage(),
+      ),
+    ),
   ],
 );

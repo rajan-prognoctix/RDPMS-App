@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../auth/jurisdiction.dart';
-import '../mock/mock_data.dart';
+import '../lookups/lookups.dart';
 import '../mock/mock_models.dart';
 import '../theme/app_spacing.dart';
 import 'app_dropdown.dart';
@@ -24,7 +24,7 @@ class LocationFilter {
   }
 
   Set<String> _stationsInScope() => {
-        for (final z in MockData.zones)
+        for (final z in Lookups.zones)
           if (zc == null || z.zc == zc)
             for (final d in z.divisions)
               if (dc == null || d.dc == dc)
@@ -36,7 +36,7 @@ class LocationFilter {
 /// filters + search icon. Results update only after search is tapped (Annex E §5).
 ///
 /// The lists follow the signed-in user's [Jurisdiction]: levels fixed for the
-/// user are shown locked, and only places inside the jurisdiction are offered
+/// user stay open but list only that one value, and only places inside the jurisdiction are offered
 /// ("All" means all within it). On first build it reports the jurisdiction
 /// filter through [onSearch], so pages never show data outside it.
 class FilterBar extends StatefulWidget {
@@ -71,11 +71,10 @@ class _FilterBarState extends State<FilterBar> {
     _zone = null;
     _division = null;
     _station = null;
-    if (j.isRestricted) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) widget.onSearch(j.filter);
-      });
-    }
+    // Always report it: pages load their first API result from this call.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) widget.onSearch(j.filter);
+    });
   }
 
   @override
@@ -106,7 +105,6 @@ class _FilterBarState extends State<FilterBar> {
             value: zone,
             items: zones,
             itemLabel: (z) => z.zc,
-            enabled: !zoneLocked,
             allowAll: !zoneLocked,
             onChanged: (z) => setState(() {
               _zone = z;
@@ -119,7 +117,6 @@ class _FilterBarState extends State<FilterBar> {
             value: division,
             items: divisions,
             itemLabel: (d) => d.dc,
-            enabled: !divisionLocked,
             allowAll: !divisionLocked,
             onChanged: (d) => setState(() {
               _division = d;
@@ -132,7 +129,6 @@ class _FilterBarState extends State<FilterBar> {
               value: station,
               items: stations,
               itemLabel: (s) => s.sc,
-              enabled: !stationLocked,
               allowAll: !stationLocked,
               onChanged: (s) => setState(() => _station = s),
             ),

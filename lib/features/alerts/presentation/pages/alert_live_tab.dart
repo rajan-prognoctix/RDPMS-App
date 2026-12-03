@@ -1,108 +1,169 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
-import '../../../../core/mock/mock_data.dart';
+import '../../../../core/auth/jurisdiction.dart';
 import '../../../../core/mock/mock_models.dart';
+import '../../../../core/network/search_filter_request.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
-import '../../../../core/widgets/app_dropdown.dart';
+import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/common_widgets.dart';
-import '../../../../core/widgets/filter_bar.dart';
+import '../../../../core/widgets/filter_fields.dart';
+import '../../../../core/widgets/search_filter.dart';
+import '../../../../core/widgets/search_filter_sheet.dart';
+import '../../../../injection_container.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
+import '../bloc/alert_live_bloc.dart';
 import '../widgets/alert_card.dart';
 import '../widgets/feedback_sheet.dart';
 
-/// Alert Live (Annex E §7.1): only "pending" alerts.
-class AlertLiveTab extends StatefulWidget {
+/// Alert Live (Annex E §7.1): only "pending" alerts (D01).
+class AlertLiveTab extends StatelessWidget {
   const AlertLiveTab({super.key});
 
   @override
-  State<AlertLiveTab> createState() => _AlertLiveTabState();
+  Widget build(BuildContext context) {
+    final start = SearchFilter.start(Jurisdiction.of(context));
+    return BlocProvider(
+      create: (_) => sl<AlertLiveBloc>()..add(AlertLiveRequested(SearchFilterRequest.fromFilter(start))),
+      child: BlocListener<AlertLiveBloc, AlertLiveState>(
+        listenWhen: (prev, curr) =>
+            curr.action == AlertLiveAction.acknowledge &&
+            prev.actionStatus != curr.actionStatus &&
+            (curr.actionStatus.isSuccess || curr.actionStatus.isFailure),
+        listener: _showAckResult,
+        child: _AlertLiveView(start: start),
+      ),
+    );
+  }
+
+  /// Ack result (D03): "{asset number} alert acknowledged" or the error.
+  static void _showAckResult(BuildContext context, AlertLiveState state) {
+    final alert = state.live?.alerts.where((a) => a.id == state.actionAlertId).firstOrNull;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            state.actionStatus.isFailure
+                ? state.actionError ?? ''
+                : '${alert?.toAlert().assetNumberCode ?? ''} alert acknowledged',
+          ),
+        ),
+      );
+  }
 }
 
-class _AlertLiveTabState extends State<AlertLiveTab> {
-  LocationFilter _location = const LocationFilter();
-  AlertType? _alertType;
-  String? _assetType;
-  // Values applied on search
-  AlertType? _appliedType;
-  String? _appliedAssetType;
+class _AlertLiveView extends StatefulWidget {
+  /// The user's starting filter (their jurisdiction, ALL).
+  final SearchFilter start;
+  const _AlertLiveView({required this.start});
 
-  List<RdpmsAlert> get _alerts => MockData.alerts
-      .where((a) => a.status == AlertStatus.pending)
-      .where((a) => _location.matches(zc: a.zc, dc: a.dc, sc: a.sc))
-      .where((a) => _appliedType == null || a.type == _appliedType)
-      .where((a) => _appliedAssetType == null || a.assetTypeCode == _appliedAssetType)
-      .toList()
-    ..sort((a, b) => b.incidence.compareTo(a.incidence));
+  @override
+  State<_AlertLiveView> createState() => _AlertLiveViewState();
+}
+
+class _AlertLiveViewState extends State<_AlertLiveView> {
+  /// Applied on Search; null = [_AlertLiveView.start].
+  SearchFilter? _filter;
+
+  /// Filters of Alert Live (Annex E p.167, Annex G p.210, design W03 / M04).
+  static final _fields = [FilterFields.alertType(), FilterFields.assetType()];
+
+  void _search(SearchFilter filter) {
+    setState(() => _filter = filter);
+    context.read<AlertLiveBloc>().add(AlertLiveRequested(SearchFilterRequest.fromFilter(filter)));
+  }
+
+  void _ack(RdpmsAlert alert) {
+    context.read<AlertLiveBloc>().add(AlertAcknowledged(alert.id));
+  }
 
   Future<void> _feedback(RdpmsAlert alert, AlertFeedback? f) async {
-    final done = await showFeedbackSheet(context, alert, initial: f);
-    if (done) setState(() {});
+    final bloc = context.read<AlertLiveBloc>();
+    await showFeedbackSheet<AlertLiveBloc, AlertLiveState>(
+      context,
+      alert,
+      initial: f,
+      bloc: bloc,
+      status: (s) => s.feedbackStatus,
+      error: (s) => s.actionError,
+      onSubmit: (request) => bloc.add(AlertFeedbackSubmitted(alert.id, request)),
+    );
+  }
+
+  /// Feedback may be given on the detail page, so reload on return.
+  Future<void> _openDetail(RdpmsAlert alert) async {
+    final bloc = context.read<AlertLiveBloc>();
+    await context.push(RouteNames.alertDetail(alert.id));
+    bloc.add(const AlertLiveReloaded());
   }
 
   @override
   Widget build(BuildContext context) {
-    final alerts = _alerts;
-    final failure = alerts.where((a) => a.type == AlertType.failure).length;
-    final predictive = alerts.length - failure;
-    final normal = MockData.dashboardGroups.fold(0, (s, g) => s + g.healthy);
+    final state = context.watch<AlertLiveBloc>().state;
+    final live = state.live;
+    final alerts = live?.alerts.map((a) => a.toAlert()).toList() ?? const <RdpmsAlert>[];
     final canControl = context.watchRole().canControl;
 
     return ListView(
       children: [
-        FilterBar(
-          extraFilters: [
-            AppDropdown<AlertType>(
-              label: 'Alert Type',
-              value: _alertType,
-              items: AlertType.values,
-              itemLabel: (t) => t.code,
-              onChanged: (v) => setState(() => _alertType = v),
-            ),
-            AppDropdown<String>(
-              label: 'Asset Type',
-              value: _assetType,
-              items: MockData.assetTypeNames.keys.toList(),
-              itemLabel: MockData.assetTypeName,
-              onChanged: (v) => setState(() => _assetType = v),
-            ),
-          ],
-          onSearch: (loc) => setState(() {
-            _location = loc;
-            _appliedType = _alertType;
-            _appliedAssetType = _assetType;
-          }),
+        SearchFilterBar(
+          filter: _filter ?? widget.start,
+          reset: widget.start,
+          fields: _fields,
+          onSearch: _search,
         ),
         Padding(
           padding: AppSpacing.screenPadding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  CounterChip(label: 'Normal', count: normal, color: AppColors.healthy),
-                  const SizedBox(width: 8),
-                  CounterChip(label: 'Predictive', count: predictive, color: AppColors.predictive),
-                  const SizedBox(width: 8),
-                  CounterChip(label: 'Failure', count: failure, color: AppColors.failure),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (alerts.isEmpty) const EmptyState('No pending alerts', icon: Icons.check_circle_outline),
-              ...alerts.map((a) => AlertCard(
+              if (live == null && state.loading) const AppLoader(),
+              if (live == null && !state.loading)
+                EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
+              if (live != null) ...[
+                // Counters of the pending alerts (Annex E p.167, design W03):
+                // Predictive · Failure · Total.
+                Row(
+                  children: [
+                    CounterChip(
+                      label: 'Predictive',
+                      count: live.counts.predictive,
+                      color: AppColors.predictive,
+                    ),
+                    const SizedBox(width: 8),
+                    CounterChip(
+                      label: 'Failure',
+                      count: live.counts.failure,
+                      color: AppColors.failure,
+                    ),
+                    const SizedBox(width: 8),
+                    CounterChip(
+                      label: 'Total',
+                      count: live.counts.total,
+                      color: AppColors.navy,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (alerts.isEmpty)
+                  const EmptyState(
+                    'No pending alerts',
+                    icon: Icons.check_circle_outline,
+                  ),
+                ...alerts.map(
+                  (a) => AlertCard(
                     alert: a,
-                    onTap: () => context.push(RouteNames.alertDetail(a.id)).then((_) => setState(() {})),
-                    onAck: () {
-                      setState(() => a.acknowledged = true);
-                      ScaffoldMessenger.of(context)
-                        ..hideCurrentSnackBar()
-                        ..showSnackBar(SnackBar(content: Text('${a.assetNumberCode} alert acknowledged')));
-                    },
+                    onTap: () => _openDetail(a),
+                    onAck: () => _ack(a),
                     onFeedback: (f) => _feedback(a, f),
                     showActions: canControl,
-                  )),
+                  ),
+                ),
+              ],
             ],
           ),
         ),
