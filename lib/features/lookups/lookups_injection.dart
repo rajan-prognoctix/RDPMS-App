@@ -8,10 +8,14 @@ import 'presentation/bloc/lookups_bloc.dart';
 /// Registers the search lists feature (B01–B09).
 void initLookups() {
   // Data source
-  sl.registerLazySingleton<LookupsRemoteDataSource>(() => LookupsRemoteDataSourceImpl(sl()));
+  sl.registerLazySingleton<LookupsRemoteDataSource>(
+    () => LookupsRemoteDataSourceImpl(sl()),
+  );
 
   // Repository
-  sl.registerLazySingleton<LookupsRepository>(() => LookupsRepositoryImpl(remote: sl()));
+  sl.registerLazySingleton<LookupsRepository>(
+    () => LookupsRepositoryImpl(remote: sl()),
+  );
 
   // Use case
   sl.registerLazySingleton(() => GetLookups(sl()));

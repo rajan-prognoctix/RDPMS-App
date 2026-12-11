@@ -12,6 +12,8 @@ import '../../../../core/widgets/filter_bar.dart';
 import '../../../../injection_container.dart';
 import '../../domain/entities/asset_utilization.dart';
 import '../bloc/asset_utilization_bloc.dart';
+import '../../../lookups/domain/entities/lookup_lists.dart';
+import '../../../lookups/presentation/widgets/lookups_gate.dart';
 
 /// Asset Utilization (Annex E §11.2): number of operations for the selected
 /// duration (J02).
@@ -39,9 +41,15 @@ class _AssetUtilizationViewState extends State<_AssetUtilizationView> {
   String _view = 'Table';
 
   void _search(LocationFilter location) {
-    context.read<AssetUtilizationBloc>().add(AssetUtilizationRequested(
-          SearchFilterRequest.fromLocation(location, from: _range.start, to: _range.end),
-        ));
+    context.read<AssetUtilizationBloc>().add(
+      AssetUtilizationRequested(
+        SearchFilterRequest.fromLocation(
+          location,
+          from: _range.start,
+          to: _range.end,
+        ),
+      ),
+    );
   }
 
   @override
@@ -53,60 +61,69 @@ class _AssetUtilizationViewState extends State<_AssetUtilizationView> {
       top: false,
       child: Scaffold(
         appBar: AppBar(title: const Text('Asset Utilization')),
-        body: ListView(
-          children: [
-            FilterBar(
-              extraFilters: [
-                DateRangeButton(
-                  range: _range,
-                  onChanged: (r) => setState(() => _range = r),
-                ),
-                ViewToggle(
-                  options: const ['Table', 'Bar'],
-                  selected: _view,
-                  onChanged: (v) => setState(() => _view = v),
-                ),
-              ],
-              onSearch: _search,
-            ),
-            Padding(
-              padding: AppSpacing.screenPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const SectionTitle(
-                    'Number of operations',
-                    trailing: DownloadButton(),
+        body: LookupsGate(
+          kinds: LookupKind.places,
+          child: ListView(
+            children: [
+              FilterBar(
+                extraFilters: [
+                  DateRangeButton(
+                    range: _range,
+                    onChanged: (r) => setState(() => _range = r),
                   ),
-                  if (rows == null && state.loading) const AppLoader(),
-                  if (rows == null && !state.loading)
-                    EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
-                  if (rows != null && _view == 'Table')
-                    AppDataTable(
-                      columns: const [
-                        'Zone',
-                        'Division',
-                        'Station',
-                        'Asset Type',
-                        'Asset No.',
-                        'Operations',
-                      ],
-                      rows: rows
-                          .map((r) => <Object>[
+                  ViewToggle(
+                    options: const ['Table', 'Bar'],
+                    selected: _view,
+                    onChanged: (v) => setState(() => _view = v),
+                  ),
+                ],
+                onSearch: _search,
+              ),
+              Padding(
+                padding: AppSpacing.screenPadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const SectionTitle(
+                      'Number of operations',
+                      trailing: DownloadButton(),
+                    ),
+                    if (state.loading) const AppLoader(),
+                    if (rows == null && !state.loading)
+                      EmptyState(
+                        state.error ?? 'No data',
+                        icon: Icons.error_outline,
+                      ),
+                    if (!state.loading && rows != null && _view == 'Table')
+                      AppDataTable(
+                        columns: const [
+                          'Zone',
+                          'Division',
+                          'Station',
+                          'Asset Type',
+                          'Asset No.',
+                          'Operations',
+                        ],
+                        rows: rows
+                            .map(
+                              (r) => <Object>[
                                 r.zone,
                                 r.division,
                                 r.station,
                                 r.assetTypeName,
                                 r.assetNumber,
                                 r.operations,
-                              ])
-                          .toList(),
-                    ),
-                  if (rows != null && _view == 'Bar') _OperationsBars(rows: rows),
-                ],
+                              ],
+                            )
+                            .toList(),
+                      ),
+                    if (!state.loading && rows != null && _view == 'Bar')
+                      _OperationsBars(rows: rows),
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -120,7 +137,10 @@ class _OperationsBars extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final maxOps = rows.fold<int>(1, (m, r) => r.operations > m ? r.operations : m);
+    final maxOps = rows.fold<int>(
+      1,
+      (m, r) => r.operations > m ? r.operations : m,
+    );
     return Card(
       child: Padding(
         padding: AppSpacing.cardPadding,

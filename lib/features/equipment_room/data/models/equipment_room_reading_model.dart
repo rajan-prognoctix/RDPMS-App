@@ -35,7 +35,9 @@ class EquipmentRoomReadingModel extends EquipmentRoomReading {
   }
 
   static List<EquipmentRoomReadingModel> listFromJson(Object? json) =>
-      (json as List? ?? []).map((e) => EquipmentRoomReadingModel.fromJson(e)).toList();
+      (json as List? ?? [])
+          .map((e) => EquipmentRoomReadingModel.fromJson(e))
+          .toList();
 
   /// I01 mock reply for [request], in the same shape as the API document.
   static List<EquipmentRoomReadingModel> mockLive(SearchFilterRequest request) {
@@ -48,13 +50,16 @@ class EquipmentRoomReadingModel extends EquipmentRoomReading {
 
   /// I02 mock reply for [request]: one reading every 30 min from To back to
   /// From (at most 96), newest first, in the same shape as the API document.
-  static List<EquipmentRoomReadingModel> mockHistory(SearchFilterRequest request) {
+  static List<EquipmentRoomReadingModel> mockHistory(
+    SearchFilterRequest request,
+  ) {
     final to = request.to ?? DateTime.now();
     final from = request.from ?? to.subtract(const Duration(days: 1));
     final count = math.min(96, to.difference(from).inMinutes ~/ 30 + 1);
     final random = math.Random(42);
-    double vary(num base, double spread) =>
-        double.parse((base * (1 + (random.nextDouble() - 0.5) * spread)).toStringAsFixed(1));
+    double vary(num base, double spread) => double.parse(
+      (base * (1 + (random.nextDouble() - 0.5) * spread)).toStringAsFixed(1),
+    );
 
     final rooms = _mockRooms.where((r) => _inFilter(request, r));
     return listFromJson([
@@ -82,8 +87,13 @@ class EquipmentRoomReadingModel extends EquipmentRoomReading {
     _room('LKO', 'RR', 26.2, 49, false),
   ];
 
-  static Map<String, dynamic> _room(String station, String roomType, double temp, double humidity,
-      [bool? doorOpen]) {
+  static Map<String, dynamic> _room(
+    String station,
+    String roomType,
+    double temp,
+    double humidity, [
+    bool? doorOpen,
+  ]) {
     final asset = MockData.assets.firstWhere((a) => a.sc == station);
     return {
       'zone': asset.zc,
@@ -99,7 +109,8 @@ class EquipmentRoomReadingModel extends EquipmentRoomReading {
 
   /// Mock stand-in for the server's filter (empty list = all).
   static bool _inFilter(SearchFilterRequest request, Map<String, dynamic> row) {
-    bool ok(List<String> values, Object? v) => values.isEmpty || values.contains(v);
+    bool ok(List<String> values, Object? v) =>
+        values.isEmpty || values.contains(v);
     return ok(request.zone, row['zone']) &&
         ok(request.division, row['division']) &&
         ok(request.station, row['station']) &&

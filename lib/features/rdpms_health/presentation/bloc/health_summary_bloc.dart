@@ -21,7 +21,7 @@ class HealthSummaryBloc extends Bloc<HealthSummaryEvent, HealthSummaryState> {
     HealthSummaryRequested event,
     Emitter<HealthSummaryState> emit,
   ) async {
-    // Keep the previous rows on screen while the new search loads.
+    // Step 1: show the loader (the page hides the old data meanwhile).
     emit(state.copyWith(status: BlocStatus.loading, error: () => null));
 
     final result = await getHealthSummary(event.request);

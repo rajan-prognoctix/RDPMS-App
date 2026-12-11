@@ -1,5 +1,4 @@
 import 'package:fpdart/fpdart.dart';
-
 import '../../../../core/error/failures.dart';
 import '../../../../core/network/api_call.dart';
 import '../../../../core/storage/token_storage.dart';
@@ -31,9 +30,10 @@ class AuthRepositoryImpl implements AuthRepository {
       LoginRequestModel(
         userId: userId.trim(),
         password: password,
-        deviceId: storage.deviceId,
-        platform: storage.platform,
-        deviceKey: storage.deviceKey,
+        deviceId: "",
+        platform: "",
+        deviceKey: "",
+        model: "",
       ),
     );
     await _saveSession(response);
@@ -72,12 +72,18 @@ class AuthRepositoryImpl implements AuthRepository {
   @override
   Future<Either<Failure, User>> autoLogin() async {
     final deviceKey = storage.deviceKey;
-    if (deviceKey == null) {
+    // A05 needs the user ID saved at the last sign-in.
+    final userId = local.getCachedUser()?.userId;
+    if (deviceKey == null || userId == null || userId.isEmpty) {
       return left(const CacheFailure('Please sign in.'));
     }
     return apiCall(() async {
       final response = await remote.autoLogin(
-        AutoLoginRequestModel(deviceId: storage.deviceId, deviceKey: deviceKey),
+        AutoLoginRequestModel(
+          userId: userId,
+          deviceId: storage.deviceId,
+          deviceKey: deviceKey,
+        ),
       );
       final session = response.session;
       if (session == null) {
@@ -103,20 +109,23 @@ class AuthRepositoryImpl implements AuthRepository {
 
   @override
   Future<Either<Failure, Unit>> logout() async {
-    // The server calls need the current token, so they run first. They can
-    // take long (timeouts); if the user signs in again meanwhile, the new
-    // session saves a new token and must not be cleared by this late logout.
-    final signedOutToken = storage.token;
-    try {
-      final fcmToken = storage.fcmToken;
-      if (fcmToken != null) await remote.deactivateFcmToken(fcmToken);
-      await remote.logout();
-    } on Exception {
-      // Ignore server errors on logout; always clear the local session.
-    }
-    if (storage.token == signedOutToken) {
-      await storage.clearToken();
-      await local.clear();
+    // Clear the phone first (token, saved user and every other user setting),
+    // so the user is signed out even if the app is closed while the server
+    // calls below are still running (they can take until a timeout).
+    final accessToken = storage.token;
+    final fcmToken = storage.fcmToken;
+    await storage.clearSession();
+
+    // Then tell the server, with the token kept in memory.
+    if (accessToken != null) {
+      try {
+        if (fcmToken != null) {
+          await remote.deactivateFcmToken(fcmToken, accessToken: accessToken);
+        }
+        await remote.logout(accessToken: accessToken);
+      } on Exception {
+        // Ignore server errors on logout; the phone is already signed out.
+      }
     }
     return right(unit);
   }

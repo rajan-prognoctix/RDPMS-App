@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/constants/app_constants.dart';
@@ -12,11 +11,10 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/widgets/track_art_painter.dart';
 import '../../../../injection_container.dart';
-import '../../../auth/presentation/bloc/auth_bloc.dart';
 
 /// First Flutter screen, shown right after the navy native splash.
 /// After [AppConstants.splashMinDuration] it opens Dashboard if an access token
-/// is saved (OTP already done on this phone → auto-login, §11.7), else Login.
+/// is saved, else Login.
 class SplashPage extends StatefulWidget {
   /// Defaults to the registered [LocalStorage]; pass one in tests.
   final LocalStorage? tokenStorage;
@@ -36,21 +34,10 @@ class _SplashPageState extends State<SplashPage> {
     super.initState();
     _timer = Timer(AppConstants.splashMinDuration, () {
       if (!mounted) return;
-      if (!_tokens.hasToken) {
-        context.go(RouteNames.login);
-        return;
-      }
-      // Signed in before on this phone: sign in again with the device key (A05).
-      final auth = context.read<AuthBloc>();
-      auth.add(const AutoLoginRequested());
-      auth.stream
-          .firstWhere((s) => s is Authenticated || s is Unauthenticated)
-          .then((s) {
-            if (!mounted) return;
-            context.go(
-              s is Authenticated ? RouteNames.dashboard : RouteNames.login,
-            );
-          });
+      // Signed in before on this phone: open the Dashboard with the saved
+      // token. `App` has already restored the saved user (CurrentUserRequested);
+      // if the token has expired, the first 401 signs the user out.
+      context.go(_tokens.hasToken ? RouteNames.dashboard : RouteNames.login);
     });
   }
 

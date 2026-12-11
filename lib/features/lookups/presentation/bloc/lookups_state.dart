@@ -1,40 +1,54 @@
 part of 'lookups_bloc.dart';
 
 final class LookupsState extends Equatable {
+  /// Result of the last load.
   final BlocStatus status;
 
-  /// Time of the last successful load; null until the first one.
-  final DateTime? loadedAt;
+  /// Time each list was last loaded; a list not loaded yet is missing.
+  final Map<LookupKind, DateTime> loadedAt;
 
-  /// Lists of the last successful load (B01–B09).
-  final LookupLists? lists;
+  /// Lists being loaded now.
+  final Set<LookupKind> loading;
+
+  /// Lists whose last load failed.
+  final Set<LookupKind> failed;
+
+  /// The lists loaded so far.
+  final LookupLists lists;
   final String? error;
 
   const LookupsState({
     this.status = BlocStatus.initial,
-    this.loadedAt,
-    this.lists,
+    this.loadedAt = const {},
+    this.loading = const {},
+    this.failed = const {},
+    this.lists = const LookupLists(),
     this.error,
   });
 
-  bool get loading => status.isLoading;
+  /// True when every list in [kinds] has been loaded.
+  bool hasAll(Set<LookupKind> kinds) => kinds.every(loadedAt.containsKey);
 
-  /// B06 — alert types of the last load (empty until loaded).
-  List<AlertTypeLookup> get alertTypes => lists?.alertTypes ?? const [];
+  /// True when a list in [kinds] failed and none of them is loading.
+  bool failedAny(Set<LookupKind> kinds) =>
+      kinds.any(failed.contains) && !kinds.any(loading.contains);
 
   LookupsState copyWith({
     BlocStatus? status,
-    DateTime? Function()? loadedAt,
+    Map<LookupKind, DateTime>? loadedAt,
+    Set<LookupKind>? loading,
+    Set<LookupKind>? failed,
     LookupLists? lists,
     String? Function()? error,
-  }) =>
-      LookupsState(
-        status: status ?? this.status,
-        loadedAt: loadedAt != null ? loadedAt() : this.loadedAt,
-        lists: lists ?? this.lists,
-        error: error != null ? error() : this.error,
-      );
+  }) => LookupsState(
+    status: status ?? this.status,
+    loadedAt: loadedAt ?? this.loadedAt,
+    loading: loading ?? this.loading,
+    failed: failed ?? this.failed,
+    lists: lists ?? this.lists,
+    error: error != null ? error() : this.error,
+  );
 
   @override
-  List<Object?> get props => [status, loadedAt, lists, error];
+  List<Object?> get props => [status, loadedAt, loading, failed, lists, error];
 }

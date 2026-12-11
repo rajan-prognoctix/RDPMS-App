@@ -8,11 +8,15 @@ final class TelemetryLiveState extends Equatable {
   final TelemetryHistory? trend;
   final String? error;
 
+  /// When [live] was loaded; shown when a refresh fails.
+  final DateTime? loadedAt;
+
   const TelemetryLiveState({
     this.status = BlocStatus.initial,
     this.live,
     this.trend,
     this.error,
+    this.loadedAt,
   });
 
   /// True until the first load finishes.
@@ -23,14 +27,14 @@ final class TelemetryLiveState extends Equatable {
     TelemetryLive? live,
     TelemetryHistory? trend,
     String? Function()? error,
-  }) =>
-      TelemetryLiveState(
-        status: status ?? this.status,
-        live: live ?? this.live,
-        trend: trend ?? this.trend,
-        error: error != null ? error() : this.error,
-      );
+  }) => TelemetryLiveState(
+    status: status ?? this.status,
+    live: live ?? this.live,
+    trend: trend ?? this.trend,
+    error: error != null ? error() : this.error,
+    loadedAt: loadedAt,
+  );
 
   @override
-  List<Object?> get props => [status, live, trend, error];
+  List<Object?> get props => [status, live, trend, error, loadedAt];
 }

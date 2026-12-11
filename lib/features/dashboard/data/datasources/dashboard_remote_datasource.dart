@@ -17,7 +17,11 @@ class DashboardRemoteDataSourceImpl implements DashboardRemoteDataSource {
   @override
   Future<DashboardSummaryModel> getSummary(SearchFilterRequest request) => callApi(
         api: () async {
-          final data = await client.post(ApiEndpoints.dashboardSummary, data: request.toJson());
+          // Swagger C01: only zone, division and station (all required).
+          final data = await client.post(
+            ApiEndpoints.dashboardSummary,
+            data: request.toPlacesJson(),
+          );
           return DashboardSummaryModel.fromJson(data);
         },
         mock: DashboardSummaryModel.mock,

@@ -9,6 +9,9 @@ final class MaintenanceState extends Equatable {
   final List<MaintenanceEntry>? entries;
   final String? error;
 
+  /// When [entries] was loaded; shown when a refresh fails.
+  final DateTime? loadedAt;
+
   /// Last command, the asset number it was for, and its result.
   final MaintenanceAction? action;
   final String? actionAssetNumber;
@@ -19,6 +22,7 @@ final class MaintenanceState extends Equatable {
     this.status = BlocStatus.initial,
     this.entries,
     this.error,
+    this.loadedAt,
     this.action,
     this.actionAssetNumber,
     this.actionStatus = BlocStatus.initial,
@@ -41,30 +45,33 @@ final class MaintenanceState extends Equatable {
     BlocStatus? status,
     List<MaintenanceEntry>? Function()? entries,
     String? Function()? error,
+    DateTime? Function()? loadedAt,
     MaintenanceAction? Function()? action,
     String? Function()? actionAssetNumber,
     BlocStatus? actionStatus,
     String? Function()? actionError,
-  }) =>
-      MaintenanceState(
-        status: status ?? this.status,
-        entries: entries != null ? entries() : this.entries,
-        error: error != null ? error() : this.error,
-        action: action != null ? action() : this.action,
-        actionAssetNumber:
-            actionAssetNumber != null ? actionAssetNumber() : this.actionAssetNumber,
-        actionStatus: actionStatus ?? this.actionStatus,
-        actionError: actionError != null ? actionError() : this.actionError,
-      );
+  }) => MaintenanceState(
+    status: status ?? this.status,
+    entries: entries != null ? entries() : this.entries,
+    error: error != null ? error() : this.error,
+    loadedAt: loadedAt != null ? loadedAt() : this.loadedAt,
+    action: action != null ? action() : this.action,
+    actionAssetNumber: actionAssetNumber != null
+        ? actionAssetNumber()
+        : this.actionAssetNumber,
+    actionStatus: actionStatus ?? this.actionStatus,
+    actionError: actionError != null ? actionError() : this.actionError,
+  );
 
   @override
   List<Object?> get props => [
-        status,
-        entries,
-        error,
-        action,
-        actionAssetNumber,
-        actionStatus,
-        actionError,
-      ];
+    status,
+    entries,
+    error,
+    loadedAt,
+    action,
+    actionAssetNumber,
+    actionStatus,
+    actionError,
+  ];
 }

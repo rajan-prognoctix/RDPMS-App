@@ -5,11 +5,12 @@ import '../../../../core/usecase/usecase.dart';
 import '../entities/lookup_lists.dart';
 import '../repositories/lookups_repository.dart';
 
-/// B01–B09 — loads every search list.
-class GetLookups implements UseCase<LookupLists, NoParams> {
+/// B01–B09 — loads the search lists a screen needs.
+class GetLookups implements UseCase<LookupLists, Set<LookupKind>> {
   final LookupsRepository repository;
   GetLookups(this.repository);
 
   @override
-  Future<Either<Failure, LookupLists>> call(NoParams params) => repository.getLookups();
+  Future<Either<Failure, LookupLists>> call(Set<LookupKind> kinds) =>
+      repository.getLookups(kinds);
 }

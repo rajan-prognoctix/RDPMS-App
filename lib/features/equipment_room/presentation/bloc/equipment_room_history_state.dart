@@ -18,12 +18,11 @@ final class EquipmentRoomHistoryState extends Equatable {
     BlocStatus? status,
     List<EquipmentRoomReading>? readings,
     String? Function()? error,
-  }) =>
-      EquipmentRoomHistoryState(
-        status: status ?? this.status,
-        readings: readings ?? this.readings,
-        error: error != null ? error() : this.error,
-      );
+  }) => EquipmentRoomHistoryState(
+    status: status ?? this.status,
+    readings: readings ?? this.readings,
+    error: error != null ? error() : this.error,
+  );
 
   @override
   List<Object?> get props => [status, readings, error];

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 
 import '../../../../core/auth/jurisdiction.dart';
-import '../../../../core/mock/mock_data.dart';
+import '../../../../core/lookups/lookups.dart';
 import '../../../../core/network/search_filter_request.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
@@ -33,31 +33,28 @@ class _EquipmentRoomHistoryView extends StatefulWidget {
   const _EquipmentRoomHistoryView();
 
   @override
-  State<_EquipmentRoomHistoryView> createState() => _EquipmentRoomHistoryViewState();
+  State<_EquipmentRoomHistoryView> createState() =>
+      _EquipmentRoomHistoryViewState();
 }
 
 class _EquipmentRoomHistoryViewState extends State<_EquipmentRoomHistoryView> {
-  String _station = 'PRYJ';
-  String _room = 'RR';
+  String _station = '';
+  String _room = '';
   DateTimeRange _range = defaultRange(1);
   List<String> _stations = const [];
   String? _loadedKey;
 
-  /// Rooms of the selected station (option list; room lookups come separately).
-  List<String> get _rooms =>
-      MockData.equipmentRooms.where((r) => r.sc == _station).map((r) => r.roomTypeCode).toList();
+  /// Equipment room types (B08 room-types list).
+  List<String> get _rooms => Lookups.roomTypeNames.keys.toList();
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     // Only stations inside the signed-in user's jurisdiction.
     final jurisdiction = Jurisdiction.of(context);
-    _stations = MockData.equipmentRooms
-        .map((r) => r.sc)
-        .where(jurisdiction.allowsStation)
-        .toSet()
-        .toList();
-    if (_stations.isEmpty) return;
+    // Stations from the B01–B03 lists, inside the user's jurisdiction.
+    _stations = [for (final s in jurisdiction.stationsIn(null)) s.sc];
+    if (_stations.isEmpty || _rooms.isEmpty) return;
     if (!_stations.contains(_station)) _station = _stations.first;
     if (!_rooms.contains(_room)) _room = _rooms.first;
     _load();
@@ -68,12 +65,16 @@ class _EquipmentRoomHistoryViewState extends State<_EquipmentRoomHistoryView> {
     final key = '$_station|$_room|${_range.start}|${_range.end}';
     if (key == _loadedKey) return;
     _loadedKey = key;
-    context.read<EquipmentRoomHistoryBloc>().add(EquipmentRoomHistoryRequested(SearchFilterRequest(
+    context.read<EquipmentRoomHistoryBloc>().add(
+      EquipmentRoomHistoryRequested(
+        SearchFilterRequest(
           station: [_station],
           roomType: [_room],
           from: _range.start,
           to: _range.end,
-        )));
+        ),
+      ),
+    );
   }
 
   void _select({String? station, String? room, DateTimeRange? range}) {
@@ -90,8 +91,11 @@ class _EquipmentRoomHistoryViewState extends State<_EquipmentRoomHistoryView> {
 
   @override
   Widget build(BuildContext context) {
-    if (_stations.isEmpty) {
-      return const EmptyState('No equipment rooms in your jurisdiction', icon: Icons.meeting_room_outlined);
+    if (_stations.isEmpty || _rooms.isEmpty) {
+      return const EmptyState(
+        'No equipment rooms in your jurisdiction',
+        icon: Icons.meeting_room_outlined,
+      );
     }
     final state = context.watch<EquipmentRoomHistoryBloc>().state;
     final readings = state.readings;
@@ -118,10 +122,13 @@ class _EquipmentRoomHistoryViewState extends State<_EquipmentRoomHistoryView> {
                 allowAll: false,
                 value: _room,
                 items: _rooms,
-                itemLabel: (r) => r,
+                itemLabel: (r) => Lookups.roomTypeNames[r] ?? r,
                 onChanged: (r) => _select(room: r),
               ),
-              DateRangeButton(range: _range, onChanged: (r) => _select(range: r)),
+              DateRangeButton(
+                range: _range,
+                onChanged: (r) => _select(range: r),
+              ),
             ],
           ),
         ),
@@ -130,11 +137,13 @@ class _EquipmentRoomHistoryViewState extends State<_EquipmentRoomHistoryView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (readings == null && state.loading) const AppLoader(),
+              if (state.loading) const AppLoader(),
               if (readings == null && !state.loading)
                 EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
-              if (readings != null && readings.isEmpty) const EmptyState('No readings in this period'),
-              if (readings != null && readings.isNotEmpty) ..._content(readings),
+              if (!state.loading && readings != null && readings.isEmpty)
+                const EmptyState('No readings in this period'),
+              if (!state.loading && readings != null && readings.isNotEmpty)
+                ..._content(readings),
             ],
           ),
         ),
@@ -146,7 +155,10 @@ class _EquipmentRoomHistoryViewState extends State<_EquipmentRoomHistoryView> {
   List<Widget> _content(List<EquipmentRoomReading> readings) {
     final oldestFirst = readings.reversed.toList();
     return [
-      SectionTitle('Temperature (°C) – ${readings.first.roomName}', trailing: const DownloadButton()),
+      SectionTitle(
+        'Temperature (°C) – ${readings.first.roomName}',
+        trailing: const DownloadButton(),
+      ),
       Card(
         child: Padding(
           padding: AppSpacing.cardPadding,
@@ -175,12 +187,14 @@ class _EquipmentRoomHistoryViewState extends State<_EquipmentRoomHistoryView> {
         columns: const ['Date & Time', 'Temp (°C)', 'Humidity (%)', 'Door'],
         rows: readings
             .take(10)
-            .map((r) => <Object>[
-                  r.at == null ? '—' : DateFormats.dateTime(r.at!),
-                  r.temperature,
-                  r.humidity,
-                  r.doorOpen == null ? '—' : (r.doorOpen! ? 'Open' : 'Close'),
-                ])
+            .map(
+              (r) => <Object>[
+                r.at == null ? '—' : DateFormats.dateTime(r.at!),
+                r.temperature,
+                r.humidity,
+                r.doorOpen == null ? '—' : (r.doorOpen! ? 'Open' : 'Close'),
+              ],
+            )
             .toList(),
       ),
     ];

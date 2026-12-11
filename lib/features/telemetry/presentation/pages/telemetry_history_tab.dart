@@ -116,11 +116,11 @@ class _TelemetryHistoryViewState extends State<_TelemetryHistoryView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (history == null && state.loading) const AppLoader(),
+              if (state.loading) const AppLoader(),
               if (history == null && !state.loading)
                 EmptyState(state.anyError ?? 'No data', icon: Icons.error_outline),
-              if (history != null && param == null) const EmptyState('No readings in this period'),
-              if (history != null && param != null) ..._content(param, readings),
+              if (!state.loading && history != null && param == null) const EmptyState('No readings in this period'),
+              if (!state.loading && history != null && param != null) ..._content(param, readings),
             ],
           ),
         ),

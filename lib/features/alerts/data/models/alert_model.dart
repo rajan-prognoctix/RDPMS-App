@@ -1,7 +1,8 @@
 import '../../../../core/utils/date_formats.dart';
+import '../../../../core/utils/json_read.dart';
 import '../../domain/entities/alert.dart';
 
-/// JSON of the Alert object of the API document (D01, D02, D05, D07, F02).
+/// JSON of the Alert object of the API document (D01, D02, D05, D07).
 class AlertModel extends Alert {
   const AlertModel({
     required super.id,
@@ -27,29 +28,31 @@ class AlertModel extends Alert {
     super.remarks,
   });
 
+  /// Every field is read safely: a number id, a double duration or a 0/1
+  /// flag in one alert must not fail the whole list.
   factory AlertModel.fromJson(Map<String, dynamic> json) {
     return AlertModel(
-      id: json['id'] ?? '',
-      zone: json['zone'] ?? '',
-      division: json['division'] ?? '',
-      station: json['station'] ?? '',
-      alertType: json['alertType'] ?? '',
-      assetTypeCode: json['assetTypeCode'] ?? '',
-      assetTypeName: json['assetTypeName'] ?? '',
-      assetNumber: json['assetNumber'] ?? '',
+      id: JsonRead.str(json['id']),
+      zone: JsonRead.str(json['zone']),
+      division: JsonRead.str(json['division']),
+      station: JsonRead.str(json['station']),
+      alertType: JsonRead.str(json['alertType']),
+      assetTypeCode: JsonRead.str(json['assetTypeCode']),
+      assetTypeName: JsonRead.str(json['assetTypeName']),
+      assetNumber: JsonRead.str(json['assetNumber']),
       incidence: DateFormats.parseApi(json['incidence']) ?? DateTime.now(),
-      durationMinutes: json['durationMinutes'] ?? 0,
+      durationMinutes: JsonRead.integer(json['durationMinutes']),
       rectification: DateFormats.parseApi(json['rectification']),
-      causeCode: json['causeCode'] ?? '',
-      causeDetail: json['causeDetail'] ?? '',
-      acknowledged: json['acknowledged'] ?? false,
-      status: json['status'],
-      feedback: json['feedback'],
+      causeCode: JsonRead.str(json['causeCode']),
+      causeDetail: JsonRead.str(json['causeDetail']),
+      acknowledged: JsonRead.boolean(json['acknowledged']),
+      status: JsonRead.strOrNull(json['status']),
+      feedback: JsonRead.strOrNull(json['feedback']),
       feedbackAt: DateFormats.parseApi(json['feedbackAt']),
-      maintainerName: json['maintainerName'],
-      maintainerDesignation: json['maintainerDesignation'],
-      maintainerMobile: json['maintainerMobile'],
-      remarks: json['remarks'],
+      maintainerName: JsonRead.strOrNull(json['maintainerName']),
+      maintainerDesignation: JsonRead.strOrNull(json['maintainerDesignation']),
+      maintainerMobile: JsonRead.strOrNull(json['maintainerMobile']),
+      remarks: JsonRead.strOrNull(json['remarks']),
     );
   }
 

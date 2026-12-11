@@ -15,3 +15,8 @@ final class DashboardRequested extends DashboardEvent {
   @override
   List<Object?> get props => [request];
 }
+
+/// Pull to refresh: load C01 and C02 again for the last searched filter.
+final class DashboardRefreshed extends DashboardEvent {
+  const DashboardRefreshed();
+}

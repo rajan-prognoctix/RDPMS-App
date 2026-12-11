@@ -30,7 +30,9 @@ class UserData {
 
   factory UserData.fromJson(Map<String, dynamic> json) {
     return UserData(
-      userId: json['userId'],
+      // A09 (GET /me) sends the sign-in ID as `username` and `userId` as the
+      // database number; the session's User object sends `userId` as text.
+      userId: (json['username'] ?? json['userId'])?.toString(),
       name: json['name'],
       designation: json['designation'],
       role: json['role'],

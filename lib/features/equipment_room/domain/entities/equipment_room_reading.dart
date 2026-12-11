@@ -26,6 +26,15 @@ class EquipmentRoomReading extends Equatable {
   });
 
   @override
-  List<Object?> get props =>
-      [zone, division, station, roomType, roomName, temperature, humidity, doorOpen, at];
+  List<Object?> get props => [
+    zone,
+    division,
+    station,
+    roomType,
+    roomName,
+    temperature,
+    humidity,
+    doorOpen,
+    at,
+  ];
 }

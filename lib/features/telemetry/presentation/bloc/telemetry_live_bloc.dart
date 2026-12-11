@@ -24,24 +24,49 @@ class TelemetryLiveBloc extends Bloc<TelemetryLiveEvent, TelemetryLiveState> {
 
   /// Loads the live values (G01); with a trend request also the graph
   /// readings (G02).
+  /// Number of the latest load; a reply of an older load is dropped, so a
+  /// slow reply can't replace the data of a newer search.
+  int _loadId = 0;
+
   Future<void> _onRequested(
     TelemetryLiveRequested event,
     Emitter<TelemetryLiveState> emit,
   ) async {
-    // Keep the previous data on screen while the new request loads.
+    // Step 1: show the loader (the page hides the old data meanwhile).
+    final loadId = ++_loadId;
     emit(state.copyWith(status: BlocStatus.loading, error: () => null));
 
-    final liveResult = await getTelemetryLive(event.live);
+    // G01 and, for the Graph view, G02 at the same time.
+    final liveCall = getTelemetryLive(event.live);
     final trend = event.trend;
-    final trendResult = trend == null ? null : await getTelemetryHistory(trend);
+    final trendCall = trend == null ? null : getTelemetryHistory(trend);
+    final liveResult = await liveCall;
+    final trendResult = await trendCall;
+    if (loadId != _loadId) return;
 
-    final error = liveResult.getLeft().toNullable()?.message ??
+    final error =
+        liveResult.getLeft().toNullable()?.message ??
         trendResult?.getLeft().toNullable()?.message;
-    emit(TelemetryLiveState(
-      status: error == null ? BlocStatus.success : BlocStatus.failure,
-      live: liveResult.toNullable(),
-      trend: trendResult?.toNullable(),
-      error: error,
-    ));
+    // Reloading the same asset failed (e.g. offline): keep the last values
+    // on screen with their time; the page shows "Could not refresh".
+    if (error != null &&
+        state.live != null &&
+        event.live.sameAs(_loadedRequest)) {
+      emit(state.copyWith(status: BlocStatus.failure, error: () => error));
+      return;
+    }
+    emit(
+      TelemetryLiveState(
+        status: error == null ? BlocStatus.success : BlocStatus.failure,
+        live: liveResult.toNullable(),
+        trend: trendResult?.toNullable(),
+        error: error,
+        loadedAt: error == null ? DateTime.now() : null,
+      ),
+    );
+    _loadedRequest = error == null ? event.live : null;
   }
+
+  /// Asset of the values in the state.
+  SearchFilterRequest? _loadedRequest;
 }

@@ -63,35 +63,58 @@ class MaintenanceBloc extends Bloc<MaintenanceEvent, MaintenanceState> {
     MaintenanceCleared event,
     Emitter<MaintenanceState> emit,
   ) async {
-    final entry = state.entries?.where((e) => e.id == event.entryId).firstOrNull;
+    final entry = state.entries
+        ?.where((e) => e.id == event.entryId)
+        .firstOrNull;
     _startAction(MaintenanceAction.clear, entry?.assetNumber, emit);
     await _finishAction(await clearMaintenance(event.entryId), emit);
   }
 
-  Future<void> _load(Emitter<MaintenanceState> emit, {bool keepOnError = false}) async {
-    // Keep the previous list on screen while it reloads.
-    emit(state.copyWith(status: BlocStatus.loading, error: () => null));
+  /// [showLoader] false: reload in the background after an action, without
+  /// replacing the list by the loader.
+  Future<void> _load(
+    Emitter<MaintenanceState> emit, {
+    bool keepOnError = false,
+    bool showLoader = true,
+  }) async {
+    if (showLoader) {
+      emit(state.copyWith(status: BlocStatus.loading, error: () => null));
+    }
     final result = await getActiveMaintenance(_request);
-    emit(state.copyWith(
-      status: result.isRight() ? BlocStatus.success : BlocStatus.failure,
-      entries: result.isRight() || !keepOnError ? () => result.toNullable() : null,
-      error: result.isRight() || !keepOnError
-          ? () => result.getLeft().toNullable()?.message
-          : null,
-    ));
+    // On failure keep the list on screen when it is still valid: after an
+    // action, or when the same filter was reloaded (e.g. offline). The page
+    // then shows "Could not refresh" with [MaintenanceState.loadedAt].
+    final keep =
+        result.isLeft() &&
+        state.entries != null &&
+        (keepOnError || _request.sameAs(_loadedRequest));
+    emit(
+      state.copyWith(
+        status: result.isRight() ? BlocStatus.success : BlocStatus.failure,
+        entries: keep ? null : () => result.toNullable(),
+        error: () => result.getLeft().toNullable()?.message,
+        loadedAt: keep ? null : () => result.isRight() ? DateTime.now() : null,
+      ),
+    );
+    if (!keep) _loadedRequest = result.isRight() ? _request : null;
   }
+
+  /// Filter of the list in the state.
+  SearchFilterRequest? _loadedRequest;
 
   void _startAction(
     MaintenanceAction action,
     String? assetNumber,
     Emitter<MaintenanceState> emit,
   ) {
-    emit(state.copyWith(
-      action: () => action,
-      actionAssetNumber: () => assetNumber,
-      actionStatus: BlocStatus.loading,
-      actionError: () => null,
-    ));
+    emit(
+      state.copyWith(
+        action: () => action,
+        actionAssetNumber: () => assetNumber,
+        actionStatus: BlocStatus.loading,
+        actionError: () => null,
+      ),
+    );
   }
 
   /// On success the active list is reloaded.
@@ -100,12 +123,14 @@ class MaintenanceBloc extends Bloc<MaintenanceEvent, MaintenanceState> {
     Emitter<MaintenanceState> emit,
   ) async {
     final error = result.getLeft().toNullable()?.message;
-    emit(state.copyWith(
-      actionStatus: error == null ? BlocStatus.success : BlocStatus.failure,
-      actionError: () => error,
-    ));
+    emit(
+      state.copyWith(
+        actionStatus: error == null ? BlocStatus.success : BlocStatus.failure,
+        actionError: () => error,
+      ),
+    );
     // The action succeeded, so the data on screen is still valid: keep it
     // if the follow-up reload fails.
-    if (error == null) await _load(emit, keepOnError: true);
+    if (error == null) await _load(emit, keepOnError: true, showLoader: false);
   }
 }

@@ -26,7 +26,7 @@ class ProfileBloc extends Bloc<ProfileEvent, ProfileState> {
     ProfileRequested event,
     Emitter<ProfileState> emit,
   ) async {
-    // Keep the previous profile on screen while it reloads.
+    // Step 1: show the loader (the page hides the old data meanwhile).
     emit(state.copyWith(status: BlocStatus.loading, error: () => null));
     final result = await getProfile(const NoParams());
     emit(

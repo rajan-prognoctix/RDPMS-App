@@ -9,6 +9,9 @@ final class AlertDetailState extends Equatable {
   final AlertDetail? detail;
   final String? error;
 
+  /// When [detail] was loaded; shown when a refresh fails.
+  final DateTime? loadedAt;
+
   /// Last feedback (D04) and its result.
   final BlocStatus actionStatus;
   final String? actionError;
@@ -18,6 +21,7 @@ final class AlertDetailState extends Equatable {
     this.status = BlocStatus.initial,
     this.detail,
     this.error,
+    this.loadedAt,
     this.actionStatus = BlocStatus.initial,
     this.actionError,
   });
@@ -33,19 +37,27 @@ final class AlertDetailState extends Equatable {
     BlocStatus? status,
     AlertDetail? Function()? detail,
     String? Function()? error,
+    DateTime? Function()? loadedAt,
     BlocStatus? actionStatus,
     String? Function()? actionError,
-  }) =>
-      AlertDetailState(
-        alertId: alertId ?? this.alertId,
-        status: status ?? this.status,
-        detail: detail != null ? detail() : this.detail,
-        error: error != null ? error() : this.error,
-        actionStatus: actionStatus ?? this.actionStatus,
-        actionError: actionError != null ? actionError() : this.actionError,
-      );
+  }) => AlertDetailState(
+    alertId: alertId ?? this.alertId,
+    status: status ?? this.status,
+    detail: detail != null ? detail() : this.detail,
+    error: error != null ? error() : this.error,
+    loadedAt: loadedAt != null ? loadedAt() : this.loadedAt,
+    actionStatus: actionStatus ?? this.actionStatus,
+    actionError: actionError != null ? actionError() : this.actionError,
+  );
 
   @override
-  List<Object?> get props =>
-      [alertId, status, detail, error, actionStatus, actionError];
+  List<Object?> get props => [
+    alertId,
+    status,
+    detail,
+    error,
+    loadedAt,
+    actionStatus,
+    actionError,
+  ];
 }

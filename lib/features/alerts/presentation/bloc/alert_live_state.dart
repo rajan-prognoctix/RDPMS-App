@@ -9,6 +9,9 @@ final class AlertLiveState extends Equatable {
   final AlertLive? live;
   final String? error;
 
+  /// When [live] was loaded; shown when a refresh fails.
+  final DateTime? loadedAt;
+
   /// Last command (Ack / feedback), the alert it was for, and its result.
   final AlertLiveAction? action;
   final String? actionAlertId;
@@ -19,6 +22,7 @@ final class AlertLiveState extends Equatable {
     this.status = BlocStatus.initial,
     this.live,
     this.error,
+    this.loadedAt,
     this.action,
     this.actionAlertId,
     this.actionStatus = BlocStatus.initial,
@@ -37,22 +41,31 @@ final class AlertLiveState extends Equatable {
     BlocStatus? status,
     AlertLive? Function()? live,
     String? Function()? error,
+    DateTime? Function()? loadedAt,
     AlertLiveAction? Function()? action,
     String? Function()? actionAlertId,
     BlocStatus? actionStatus,
     String? Function()? actionError,
-  }) =>
-      AlertLiveState(
-        status: status ?? this.status,
-        live: live != null ? live() : this.live,
-        error: error != null ? error() : this.error,
-        action: action != null ? action() : this.action,
-        actionAlertId: actionAlertId != null ? actionAlertId() : this.actionAlertId,
-        actionStatus: actionStatus ?? this.actionStatus,
-        actionError: actionError != null ? actionError() : this.actionError,
-      );
+  }) => AlertLiveState(
+    status: status ?? this.status,
+    live: live != null ? live() : this.live,
+    error: error != null ? error() : this.error,
+    loadedAt: loadedAt != null ? loadedAt() : this.loadedAt,
+    action: action != null ? action() : this.action,
+    actionAlertId: actionAlertId != null ? actionAlertId() : this.actionAlertId,
+    actionStatus: actionStatus ?? this.actionStatus,
+    actionError: actionError != null ? actionError() : this.actionError,
+  );
 
   @override
-  List<Object?> get props =>
-      [status, live, error, action, actionAlertId, actionStatus, actionError];
+  List<Object?> get props => [
+    status,
+    live,
+    error,
+    loadedAt,
+    action,
+    actionAlertId,
+    actionStatus,
+    actionError,
+  ];
 }

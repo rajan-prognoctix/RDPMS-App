@@ -6,6 +6,10 @@ import '../entities/equipment_room_reading.dart';
 
 /// Contract implemented in the data layer.
 abstract class EquipmentRoomRepository {
-  Future<Either<Failure, List<EquipmentRoomReading>>> getLive(SearchFilterRequest request);
-  Future<Either<Failure, List<EquipmentRoomReading>>> getHistory(SearchFilterRequest request);
+  Future<Either<Failure, List<EquipmentRoomReading>>> getLive(
+    SearchFilterRequest request,
+  );
+  Future<Either<Failure, List<EquipmentRoomReading>>> getHistory(
+    SearchFilterRequest request,
+  );
 }

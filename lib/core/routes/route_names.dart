@@ -32,4 +32,5 @@ class RouteNames {
   static const String editProfile = '/profile/edit';
   static const String changePassword = '/profile/change-password';
   static const String notifications = '/notifications';
+  static const String help = '/help';
 }

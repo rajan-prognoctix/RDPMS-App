@@ -52,7 +52,7 @@ class TelemetryHistoryBloc extends Bloc<TelemetryHistoryEvent, TelemetryHistoryS
     TelemetryHistoryRequested event,
     Emitter<TelemetryHistoryState> emit,
   ) async {
-    // Keep the previous readings on screen while the new request loads.
+    // Step 1: show the loader (the page hides the old data meanwhile).
     emit(state.copyWith(status: BlocStatus.loading, error: () => null));
 
     final result = await getTelemetryHistory(event.request);

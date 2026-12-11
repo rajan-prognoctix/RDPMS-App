@@ -14,7 +14,7 @@ import 'presentation/bloc/alert_review_bloc.dart';
 import 'presentation/bloc/alert_summary_bloc.dart';
 import 'presentation/bloc/maintenance_bloc.dart';
 
-/// Registers the Alerts feature (D01–D09) and Maintenance mode (E01–E03).
+/// Registers the Alerts feature (D01–D09, F02) and Maintenance mode (E01–E03).
 void initAlerts() {
   // Data sources
   sl.registerLazySingleton<AlertsRemoteDataSource>(() => AlertsRemoteDataSourceImpl(sl()));
@@ -34,12 +34,13 @@ void initAlerts() {
   sl.registerLazySingleton(() => GetReviews(sl()));
   sl.registerLazySingleton(() => GiveVendorRemark(sl()));
   sl.registerLazySingleton(() => GiveReview(sl()));
+  sl.registerLazySingleton(() => GetNewAlerts(sl()));
   sl.registerLazySingleton(() => GetActiveMaintenance(sl()));
   sl.registerLazySingleton(() => ActivateMaintenance(sl()));
   sl.registerLazySingleton(() => ClearMaintenance(sl()));
 
   // Blocs (factory: new instance for each page)
-  sl.registerFactory(() => AlertLiveBloc(getLiveAlerts: sl(), acknowledgeAlert: sl(), giveFeedback: sl()));
+  sl.registerFactory(() => AlertLiveBloc(getLiveAlerts: sl(), acknowledgeAlert: sl(), giveFeedback: sl(), getNewAlerts: sl()));
   sl.registerFactory(() => AlertDetailBloc(getAlertDetail: sl(), giveFeedback: sl()));
   sl.registerFactory(() => AlertHistoryBloc(getAlertHistory: sl()));
   sl.registerFactory(() => AlertSummaryBloc(getAlertSummary: sl()));

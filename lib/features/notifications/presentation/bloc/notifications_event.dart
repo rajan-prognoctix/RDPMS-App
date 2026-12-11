@@ -7,7 +7,8 @@ sealed class NotificationsEvent extends Equatable {
   List<Object?> get props => [];
 }
 
-/// App start, after sign-in and pull to refresh: load the list (F03).
+/// After sign-in, on opening the Notifications screen and on pull to
+/// refresh: load the list (F03).
 final class NotificationsRequested extends NotificationsEvent {
   const NotificationsRequested();
 }
@@ -26,27 +27,16 @@ final class AllNotificationsMarkedRead extends NotificationsEvent {
   const AllNotificationsMarkedRead();
 }
 
-/// Signed in: start polling F02 for new alerts raised after [since]
-/// (now when null).
-final class NotificationsPollingStarted extends NotificationsEvent {
-  final DateTime? since;
-  const NotificationsPollingStarted({this.since});
+/// "Ack and open" on the new failure card (D03, Station users only).
+final class NotificationAlertAcknowledged extends NotificationsEvent {
+  final String alertId;
+  const NotificationAlertAcknowledged(this.alertId);
 
   @override
-  List<Object?> get props => [since];
+  List<Object?> get props => [alertId];
 }
 
-/// Signed out: stop polling and clear the list.
-final class NotificationsPollingStopped extends NotificationsEvent {
-  const NotificationsPollingStopped();
-}
-
-/// One F02 poll (sent by the poll timer, or on demand, e.g. when the app is
-/// back in the foreground). [since] = null uses the last server time received.
-final class NewAlertsPolled extends NotificationsEvent {
-  final DateTime? since;
-  const NewAlertsPolled({this.since});
-
-  @override
-  List<Object?> get props => [since];
+/// Signed out: forget this user's notifications.
+final class NotificationsCleared extends NotificationsEvent {
+  const NotificationsCleared();
 }

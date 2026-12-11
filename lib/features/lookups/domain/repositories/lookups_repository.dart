@@ -5,6 +5,6 @@ import '../entities/lookup_lists.dart';
 
 /// Contract implemented in the data layer.
 abstract class LookupsRepository {
-  /// B01–B09 — every search list.
-  Future<Either<Failure, LookupLists>> getLookups();
+  /// Loads only the [kinds] search lists (B01–B09); the others stay empty.
+  Future<Either<Failure, LookupLists>> getLookups(Set<LookupKind> kinds);
 }

@@ -1,26 +1,17 @@
 import 'dart:convert';
-
 import 'package:shared_preferences/shared_preferences.dart';
-
 import '../../../../core/constants/app_constants.dart';
 import '../models/user_data.dart';
 
 abstract class AuthLocalDataSource {
-  /// Keeps the signed-in user (role, jurisdiction…) so it is still known after
-  /// an app restart (auto-login, §11.7).
   Future<void> cacheUser(UserData user);
-
-  /// The saved user, or null when nobody has signed in.
   UserData? getCachedUser();
-
-  /// Removes the saved user (logout); the token is removed from secure
-  /// storage by the repository. The device key stays, so
-  /// the next sign-in on this phone needs no OTP.
   Future<void> clear();
 }
 
 class AuthLocalDataSourceImpl implements AuthLocalDataSource {
   final SharedPreferences prefs;
+
   AuthLocalDataSourceImpl(this.prefs);
 
   @override

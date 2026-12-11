@@ -13,6 +13,8 @@ import '../../../auth/presentation/bloc/auth_context.dart';
 import '../../domain/entities/performance.dart';
 import '../bloc/performance_bloc.dart';
 import '../widgets/actual_failure_sheet.dart';
+import '../../../lookups/domain/entities/lookup_lists.dart';
+import '../../../lookups/presentation/widgets/lookups_gate.dart';
 
 /// Performance of RDPMS (§14, Annex D §15, Annex E §12, K01). Target > 60 %.
 class PerformancePage extends StatelessWidget {
@@ -38,18 +40,24 @@ class _PerformanceViewState extends State<_PerformanceView> {
   DateTimeRange _range = defaultRange(30);
 
   void _search(LocationFilter location) {
-    context.read<PerformanceBloc>().add(PerformanceRequested(
-          SearchFilterRequest.fromLocation(location, from: _range.start, to: _range.end),
-        ));
+    context.read<PerformanceBloc>().add(
+      PerformanceRequested(
+        SearchFilterRequest.fromLocation(
+          location,
+          from: _range.start,
+          to: _range.end,
+        ),
+      ),
+    );
   }
 
   Widget _pct(double v) => Text(
-        '${v.toStringAsFixed(2)}%',
-        style: TextStyle(
-          color: v > 60 ? AppColors.healthy : AppColors.failure,
-          fontWeight: FontWeight.w700,
-        ),
-      );
+    '${v.toStringAsFixed(2)}%',
+    style: TextStyle(
+      color: v > 60 ? AppColors.healthy : AppColors.failure,
+      fontWeight: FontWeight.w700,
+    ),
+  );
 
   /// Overall % over all rows: (T + PT) × 100 / total.
   static double _overall(
@@ -81,76 +89,94 @@ class _PerformanceViewState extends State<_PerformanceView> {
               ),
           ],
         ),
-        body: ListView(
-          children: [
-            FilterBar(
-              extraFilters: [
-                DateRangeButton(
-                  range: _range,
-                  onChanged: (r) => setState(() => _range = r),
-                ),
-              ],
-              onSearch: _search,
-            ),
-            Padding(
-              padding: AppSpacing.screenPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (rows == null && state.loading) const AppLoader(),
-                  if (rows == null && !state.loading)
-                    EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
-                  if (rows != null) ...[
-                    _KpiCard(
-                      '% (T+PT) Failure alerts out of total failure alerts',
-                      _overall(rows, (p) => p.failureTrue, (p) => p.failureAlerts),
-                    ),
-                    const SizedBox(height: 8),
-                    _KpiCard(
-                      '% (T+PT) Predictive alerts out of total predictive alerts',
-                      _overall(rows, (p) => p.predictiveTrue, (p) => p.predictiveAlerts),
-                    ),
-                    const SizedBox(height: 8),
-                    _KpiCard(
-                      '% (T+PT) Failure alerts out of actual failures at station',
-                      _overall(rows, (p) => p.actualAlerted, (p) => p.actualFailures),
-                    ),
-                    const SectionTitle(
-                      'Station-wise',
-                      trailing: DownloadButton(),
-                    ),
-                    AppDataTable(
-                      columns: const [
-                        'Zone',
-                        'Division',
-                        'Station',
-                        'Failure alert %',
-                        'Predictive alert %',
-                        'Actual failure %',
-                      ],
-                      rows: rows
-                          .map(
-                            (p) => <Object>[
-                              p.zone,
-                              p.division,
-                              p.station,
-                              _pct(p.failurePct),
-                              _pct(p.predictivePct),
-                              _pct(p.actualPct),
-                            ],
-                          )
-                          .toList(),
-                    ),
-                  ],
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Target: > 60% for all three, 6 months after commissioning.',
-                    style: TextStyle(fontSize: 12, color: Colors.black54),
+        body: LookupsGate(
+          kinds: LookupKind.places,
+          child: ListView(
+            children: [
+              FilterBar(
+                extraFilters: [
+                  DateRangeButton(
+                    range: _range,
+                    onChanged: (r) => setState(() => _range = r),
                   ),
                 ],
+                onSearch: _search,
               ),
-            ),
-          ],
+              Padding(
+                padding: AppSpacing.screenPadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (state.loading) const AppLoader(),
+                    if (rows == null && !state.loading)
+                      EmptyState(
+                        state.error ?? 'No data',
+                        icon: Icons.error_outline,
+                      ),
+                    if (!state.loading && rows != null) ...[
+                      _KpiCard(
+                        '% (T+PT) Failure alerts out of total failure alerts',
+                        _overall(
+                          rows,
+                          (p) => p.failureTrue,
+                          (p) => p.failureAlerts,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _KpiCard(
+                        '% (T+PT) Predictive alerts out of total predictive alerts',
+                        _overall(
+                          rows,
+                          (p) => p.predictiveTrue,
+                          (p) => p.predictiveAlerts,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      _KpiCard(
+                        '% (T+PT) Failure alerts out of actual failures at station',
+                        _overall(
+                          rows,
+                          (p) => p.actualAlerted,
+                          (p) => p.actualFailures,
+                        ),
+                      ),
+                      const SectionTitle(
+                        'Station-wise',
+                        trailing: DownloadButton(),
+                      ),
+                      AppDataTable(
+                        columns: const [
+                          'Zone',
+                          'Division',
+                          'Station',
+                          'Failure alert %',
+                          'Predictive alert %',
+                          'Actual failure %',
+                        ],
+                        rows: rows
+                            .map(
+                              (p) => <Object>[
+                                p.zone,
+                                p.division,
+                                p.station,
+                                _pct(p.failurePct),
+                                _pct(p.predictivePct),
+                                _pct(p.actualPct),
+                              ],
+                            )
+                            .toList(),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Target: > 60% for all three, 6 months after commissioning.',
+                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

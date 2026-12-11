@@ -10,7 +10,6 @@ import '../models/otp_models.dart';
 import '../models/user_data.dart';
 
 abstract class AuthRemoteDataSource {
-  /// A01 / A04 — sign in.
   Future<LoginResponseModel> login(LoginRequestModel request);
 
   /// A02 — OTP for forgot password / forgot user ID.
@@ -37,8 +36,9 @@ abstract class AuthRemoteDataSource {
   /// A10 — change own password.
   Future<void> changePassword(ChangePasswordRequestModel request);
 
-  /// A06 — sign out.
-  Future<void> logout();
+  /// A06 — sign out. [accessToken]: the session's token (already cleared on
+  /// the phone when this runs).
+  Future<void> logout({String? accessToken});
 
   /// F01 — register this phone for push alerts.
   Future<void> registerPushToken(PushTokenRequestModel request);
@@ -51,7 +51,11 @@ abstract class AuthRemoteDataSource {
   Future<FcmTokenResponseModel> updateFcmToken(String newToken);
 
   /// FCM addendum — stop push alerts to this phone on logout.
-  Future<FcmTokenResponseModel> deactivateFcmToken(String token);
+  /// [accessToken] as in [logout].
+  Future<FcmTokenResponseModel> deactivateFcmToken(
+    String token, {
+    String? accessToken,
+  });
 }
 
 class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
@@ -63,20 +67,10 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   AuthRemoteDataSourceImpl(this.client, this.storage);
 
   @override
-  Future<LoginResponseModel> login(LoginRequestModel request) => callApi(
-    api: () async {
-      final data = await client.post(
-        ApiEndpoints.login,
-        data: request.toJson(),
-      );
-      return LoginResponseModel.fromJson(data);
-    },
-    mock: () => LoginResponseModel.mockLogin(
-      userId: request.userId,
-      password: request.password,
-      deviceKey: request.deviceKey,
-    ),
-  );
+  Future<LoginResponseModel> login(LoginRequestModel request) async {
+    final data = await client.post(ApiEndpoints.login, data: request.toJson());
+    return LoginResponseModel.fromJson(data);
+  }
 
   @override
   Future<OtpResponseModel> requestOtp(OtpRequestModel request) => callApi(
@@ -170,8 +164,10 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   );
 
   @override
-  Future<void> logout() =>
-      callApi(api: () => client.post(ApiEndpoints.logout), mock: () {});
+  Future<void> logout({String? accessToken}) => callApi(
+    api: () => client.post(ApiEndpoints.logout, token: accessToken),
+    mock: () {},
+  );
 
   @override
   Future<void> registerPushToken(PushTokenRequestModel request) => callApi(
@@ -206,11 +202,15 @@ class AuthRemoteDataSourceImpl implements AuthRemoteDataSource {
   );
 
   @override
-  Future<FcmTokenResponseModel> deactivateFcmToken(String token) => callApi(
+  Future<FcmTokenResponseModel> deactivateFcmToken(
+    String token, {
+    String? accessToken,
+  }) => callApi(
     api: () async {
       final data = await client.put(
         ApiEndpoints.deactivateFcmToken,
         data: {'fcm_token': token, 'status': false},
+        token: accessToken,
       );
       return FcmTokenResponseModel.fromJson(data);
     },

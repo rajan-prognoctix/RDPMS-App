@@ -17,6 +17,7 @@ import '../../../../injection_container.dart';
 import '../../../auth/presentation/bloc/auth_bloc.dart';
 import '../../domain/entities/registered_device.dart';
 import '../bloc/profile_bloc.dart';
+import '../widgets/help_manuals_card.dart';
 
 /// User Profile (Annex E §14) + training/manuals accessible in-app (§18.3).
 class ProfilePage extends StatelessWidget {
@@ -109,30 +110,7 @@ class ProfilePage extends StatelessWidget {
                 },
               ),
               const SectionTitle('Help & training'),
-              Card(
-                child: Column(
-                  children: [
-                    for (final (icon, title) in const [
-                      (Icons.menu_book_outlined, 'Training manual'),
-                      (
-                        Icons.ondemand_video_outlined,
-                        'Training video tutorial',
-                      ),
-                      (
-                        Icons.build_outlined,
-                        'Installation & commissioning manual',
-                      ),
-                      (Icons.troubleshoot, 'Troubleshooting manual'),
-                    ])
-                      ListTile(
-                        leading: Icon(icon),
-                        title: Text(title),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () => showComingSoon(context, title),
-                      ),
-                  ],
-                ),
-              ),
+              const HelpManualsCard(),
             ],
           ),
         ),

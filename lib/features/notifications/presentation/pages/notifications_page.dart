@@ -8,10 +8,11 @@ import '../../../../core/routes/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
 import '../../../../core/utils/date_formats.dart';
+import '../../../../core/widgets/app_loader.dart';
+import '../../../../core/widgets/common_widgets.dart';
 import '../../../../core/widgets/gradient_button.dart';
-import '../../../../injection_container.dart';
-import '../../../alerts/domain/usecases/alerts_usecases.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
+import '../../../connectivity/presentation/bloc/connectivity_context.dart';
 import '../../domain/entities/app_notification.dart';
 import '../bloc/notifications_bloc.dart';
 
@@ -21,18 +22,58 @@ import '../bloc/notifications_bloc.dart';
 /// (D §1: "On clicking of the particular alert, the detailed technical
 /// information should come"). Only kinds for the user's role and stations in
 /// their jurisdiction are listed.
-class NotificationsPage extends StatelessWidget {
+class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key});
+
+  @override
+  State<NotificationsPage> createState() => _NotificationsPageState();
+}
+
+class _NotificationsPageState extends State<NotificationsPage> {
+  /// True during pull to refresh: the RefreshIndicator shows its own
+  /// spinner, so the list stays on screen instead of the full loader.
+  bool _refreshing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Step 1: the screen opens → load the notification list (F03).
+    context.read<NotificationsBloc>().add(const NotificationsRequested());
+  }
+
+  /// Pull to refresh: load F03 again; the spinner ends once it has replied.
+  Future<void> _refresh() async {
+    final bloc = context.read<NotificationsBloc>();
+    setState(() => _refreshing = true);
+    bloc.add(const NotificationsRequested());
+    await bloc.stream.firstWhere((s) => !s.status.isLoading);
+    if (mounted) setState(() => _refreshing = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final role = context.watchRole();
+    final online = context.watchIsOnline();
     final jurisdiction = Jurisdiction.of(context);
-    final items = context.select((NotificationsBloc b) => b.state.visibleTo(role, jurisdiction));
+    // Step 2: while F03 is loading, show the loader.
+    final loading =
+        context.select((NotificationsBloc b) => b.state.loading) &&
+        !_refreshing;
+    // Step 3: then show the list (or the error / "No notifications").
+    final error = context.select((NotificationsBloc b) => b.state.error);
+    final items = context.select(
+      (NotificationsBloc b) => b.state.visibleTo(role, jurisdiction),
+    );
     final hasUnread = items.any((n) => !n.read);
 
     final highlight = items
-        .where((n) => !n.read && n.kind == NotificationKind.sigFailure && !n.isRepeat && n.escalatedTo == null)
+        .where(
+          (n) =>
+              !n.read &&
+              n.kind == NotificationKind.sigFailure &&
+              !n.isRepeat &&
+              n.escalatedTo == null,
+        )
         .firstOrNull;
     final rest = [
       for (final n in items)
@@ -42,7 +83,7 @@ class NotificationsPage extends StatelessWidget {
     final todayItems = rest.where((n) => !n.time.isBefore(today)).toList();
     final earlierItems = rest.where((n) => n.time.isBefore(today)).toList();
 
-    return SafeArea(
+    final page = SafeArea(
       top: false,
       child: Scaffold(
         appBar: AppBar(
@@ -52,27 +93,43 @@ class NotificationsPage extends StatelessWidget {
               IconButton(
                 tooltip: 'Mark all as read',
                 icon: const Icon(Icons.done_all),
-                onPressed: () => context.read<NotificationsBloc>().add(const AllNotificationsMarkedRead()),
+                onPressed: () => context.read<NotificationsBloc>().add(
+                  const AllNotificationsMarkedRead(),
+                ),
               ),
           ],
         ),
         body: RefreshIndicator(
-          // Ends the spinner once F03 has replied.
-          onRefresh: () {
-            final bloc = context.read<NotificationsBloc>()..add(const NotificationsRequested());
-            return bloc.stream.firstWhere((s) => !s.status.isLoading);
-          },
-          child: items.isEmpty
-              ? ListView(padding: AppSpacing.screenPadding, children: const [_EmptyState()])
+          onRefresh: _refresh,
+          child: loading
+              ? ListView(
+                  padding: AppSpacing.screenPadding,
+                  children: const [AppLoader()],
+                )
+              : items.isEmpty
+              ? ListView(
+                  padding: AppSpacing.screenPadding,
+                  children: [
+                    error != null
+                        ? EmptyState(error, icon: Icons.error_outline)
+                        : const _EmptyState(),
+                  ],
+                )
               : ListView(
                   padding: AppSpacing.screenPadding,
                   children: [
                     if (highlight != null) ...[
-                      _NewFailureCard(notification: highlight, canAck: role.canControl),
+                      _NewFailureCard(
+                        notification: highlight,
+                        // Offline: no Ack (needs the server); "Open" still works.
+                        canAck: role.canControl && online,
+                      ),
                       const SizedBox(height: 16),
                     ],
                     if (todayItems.isNotEmpty) ...[
-                      _SectionTitle(highlight == null ? 'Today' : 'Earlier today'),
+                      _SectionTitle(
+                        highlight == null ? 'Today' : 'Earlier today',
+                      ),
                       _NotificationList(items: todayItems),
                       const SizedBox(height: 16),
                     ],
@@ -84,14 +141,37 @@ class NotificationsPage extends StatelessWidget {
                     const Text(
                       'Repeat alerts follow the interval set in Admin → Configuration until '
                       'feedback and remarks are given.',
-                      style: TextStyle(fontSize: 12, height: 1.5, color: AppColors.textMuted),
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.5,
+                        color: AppColors.textMuted,
+                      ),
                     ),
                   ],
                 ),
         ),
       ),
     );
+
+    // A refresh failed while a list is on screen: the bloc keeps the old list,
+    // so tell the user it could not be refreshed. (With no list, the error
+    // is shown in place of the list.)
+    return BlocListener<NotificationsBloc, NotificationsState>(
+      listenWhen: (prev, curr) =>
+          prev.status != curr.status &&
+          curr.status.isFailure &&
+          curr.notifications.isNotEmpty,
+      listener: (context, state) =>
+          _showError(context, state.error ?? 'Could not refresh notifications'),
+      child: page,
+    );
   }
+}
+
+void _showError(BuildContext context, String message) {
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(message)));
 }
 
 /// Opens what a notification is about and marks it read.
@@ -120,7 +200,9 @@ Color _kindColor(NotificationKind kind) => switch (kind) {
 String _timeLabel(DateTime t) {
   final now = DateTime.now();
   if (now.difference(t).inMinutes < 1) return 'now';
-  return DateUtils.isSameDay(t, now) ? DateFormats.time(t) : DateFormats.date(t);
+  return DateUtils.isSameDay(t, now)
+      ? DateFormats.time(t)
+      : DateFormats.date(t);
 }
 
 /// Newest unread failure alert, highlighted (M22 top card).
@@ -139,8 +221,12 @@ class _NewFailureCard extends StatelessWidget {
         .firstOrNull
         ?.assetTypeCode;
     final assetType = typeCode == null ? null : Lookups.assetTypeName(typeCode);
+    final acking = context.select(
+      (NotificationsBloc b) =>
+          b.state.ackStatus.isLoading && b.state.ackAlertId == n.alertId,
+    );
 
-    return Semantics(
+    final card = Semantics(
       container: true,
       liveRegion: true,
       child: Container(
@@ -149,7 +235,11 @@ class _NewFailureCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: AppColors.failure.withValues(alpha: 0.45)),
           boxShadow: [
-            BoxShadow(color: AppColors.navy.withValues(alpha: 0.14), blurRadius: 24, offset: const Offset(0, 8)),
+            BoxShadow(
+              color: AppColors.navy.withValues(alpha: 0.14),
+              blurRadius: 24,
+              offset: const Offset(0, 8),
+            ),
           ],
         ),
         clipBehavior: Clip.antiAlias,
@@ -167,10 +257,19 @@ class _NewFailureCard extends StatelessWidget {
                       const Expanded(
                         child: Text(
                           'New failure alert',
-                          style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.failure),
+                          style: TextStyle(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.failure,
+                          ),
                         ),
                       ),
-                      Text(_timeLabel(n.time), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                      Text(
+                        _timeLabel(n.time),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: AppColors.textMuted,
+                        ),
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),
@@ -184,12 +283,18 @@ class _NewFailureCard extends StatelessWidget {
                         if (assetType != null) TextSpan(text: '  $assetType'),
                       ],
                     ),
-                    style: const TextStyle(fontSize: 14, color: AppColors.textMain),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.textMain,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     '${n.causeCode} · ${DateFormats.time(n.time)}',
-                    style: const TextStyle(fontSize: 14, color: AppColors.textMuted),
+                    style: const TextStyle(
+                      fontSize: 14,
+                      color: AppColors.textMuted,
+                    ),
                   ),
                   const SizedBox(height: 12),
                   Row(
@@ -197,20 +302,31 @@ class _NewFailureCard extends StatelessWidget {
                       Expanded(
                         child: GradientButton(
                           label: canAck ? 'Ack and open' : 'Open',
+                          loading: acking,
                           onPressed: () {
-                            // Ack is a Station-level control function (§11.6).
-                            // Sends Ack to the server; Alert detail shows the result.
-                            if (canAck && n.alertId != null) sl<AcknowledgeAlert>()(n.alertId!);
-                            _open(context, n);
+                            // Ack is a Station-level control function (§11.6):
+                            // send it first; the listener below opens the alert
+                            // once the server has saved it.
+                            if (canAck && n.alertId != null) {
+                              context.read<NotificationsBloc>().add(
+                                NotificationAlertAcknowledged(n.alertId!),
+                              );
+                            } else {
+                              _open(context, n);
+                            }
                           },
                         ),
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: OutlinedButton(
-                          style: OutlinedButton.styleFrom(minimumSize: const Size.fromHeight(44)),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(44),
+                          ),
                           onPressed: () {
-                            context.read<NotificationsBloc>().add(NotificationMarkedRead(n.id));
+                            context.read<NotificationsBloc>().add(
+                              NotificationMarkedRead(n.id),
+                            );
                             context.go(RouteNames.alerts);
                           },
                           child: const Text('Alert Live'),
@@ -225,6 +341,22 @@ class _NewFailureCard extends StatelessWidget {
         ),
       ),
     );
+
+    // Ack finished: open the alert on success, show the error otherwise.
+    return BlocListener<NotificationsBloc, NotificationsState>(
+      listenWhen: (prev, curr) =>
+          prev.ackStatus != curr.ackStatus && curr.ackAlertId == n.alertId,
+      listener: (context, state) {
+        if (state.ackStatus.isSuccess) _open(context, n);
+        if (state.ackStatus.isFailure) {
+          _showError(
+            context,
+            state.ackError ?? 'Could not acknowledge the alert',
+          );
+        }
+      },
+      child: card,
+    );
   }
 }
 
@@ -237,7 +369,11 @@ class _SectionTitle extends StatelessWidget {
     padding: const EdgeInsets.only(bottom: 8),
     child: Text(
       text,
-      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: AppColors.textLabel),
+      style: const TextStyle(
+        fontSize: 13,
+        fontWeight: FontWeight.w600,
+        color: AppColors.textLabel,
+      ),
     ),
   );
 }
@@ -291,7 +427,10 @@ class _NotificationRow extends StatelessWidget {
                 child: Container(
                   width: 10,
                   height: 10,
-                  decoration: BoxDecoration(color: _kindColor(n.kind), shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: _kindColor(n.kind),
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ),
               const SizedBox(width: 12),
@@ -309,7 +448,11 @@ class _NotificationRow extends StatelessWidget {
                     ),
                     if (tags.isNotEmpty) ...[
                       const SizedBox(height: 4),
-                      Wrap(spacing: 6, runSpacing: 4, children: [for (final t in tags) _Tag(t)]),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 4,
+                        children: [for (final t in tags) _Tag(t)],
+                      ),
                     ],
                     const SizedBox(height: 2),
                     Text(
@@ -328,7 +471,10 @@ class _NotificationRow extends StatelessWidget {
                         n.detail!,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(fontSize: 13, color: AppColors.textMuted),
+                        style: const TextStyle(
+                          fontSize: 13,
+                          color: AppColors.textMuted,
+                        ),
                       ),
                     ],
                   ],
@@ -338,13 +484,22 @@ class _NotificationRow extends StatelessWidget {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
-                  Text(_timeLabel(n.time), style: const TextStyle(fontSize: 12, color: AppColors.textMuted)),
+                  Text(
+                    _timeLabel(n.time),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.textMuted,
+                    ),
+                  ),
                   if (!n.read) ...[
                     const SizedBox(height: 6),
                     Container(
                       width: 8,
                       height: 8,
-                      decoration: const BoxDecoration(color: AppColors.primary, shape: BoxShape.circle),
+                      decoration: const BoxDecoration(
+                        color: AppColors.primary,
+                        shape: BoxShape.circle,
+                      ),
                     ),
                   ],
                 ],
@@ -364,10 +519,17 @@ class _Tag extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-    decoration: BoxDecoration(color: AppColors.neutralSoft, borderRadius: BorderRadius.circular(999)),
+    decoration: BoxDecoration(
+      color: AppColors.neutralSoft,
+      borderRadius: BorderRadius.circular(999),
+    ),
     child: Text(
       text,
-      style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textLabel),
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w600,
+        color: AppColors.textLabel,
+      ),
     ),
   );
 }
@@ -380,9 +542,16 @@ class _EmptyState extends StatelessWidget {
     padding: EdgeInsets.only(top: 80),
     child: Column(
       children: [
-        Icon(Icons.notifications_none_outlined, size: 48, color: AppColors.textMuted),
+        Icon(
+          Icons.notifications_none_outlined,
+          size: 48,
+          color: AppColors.textMuted,
+        ),
         SizedBox(height: 12),
-        Text('No notifications', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
+        Text(
+          'No notifications',
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
+        ),
         SizedBox(height: 4),
         Text(
           'New alerts for your stations will appear here.',

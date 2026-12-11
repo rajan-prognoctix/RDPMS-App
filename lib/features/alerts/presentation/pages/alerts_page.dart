@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/routes/route_names.dart';
+import '../../../../core/routes/sub_tabs.dart';
 import '../../../../core/widgets/rdpms_app_bar.dart';
+import '../../../../core/widgets/keep_alive_tab.dart';
+import '../../../lookups/domain/entities/lookup_lists.dart';
+import '../../../lookups/presentation/widgets/lookups_gate.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
 import 'alert_history_tab.dart';
 import 'alert_live_tab.dart';
@@ -17,37 +22,61 @@ import 'pt_f_review_tab.dart';
 class AlertsPage extends StatelessWidget {
   const AlertsPage({super.key});
 
+  /// Lists the alert filters and the PT cause list use: places (B01–B03),
+  /// asset types (B04), asset numbers (B05) and causes (B07).
+  static const _lookups = {
+    ...LookupKind.places,
+    LookupKind.assetTypes,
+    LookupKind.assets,
+    LookupKind.causes,
+  };
+
   @override
   Widget build(BuildContext context) {
     final role = context.watchRole();
     final canReview = context.watchCanReviewFeedback();
-    final tabs = <(String, Widget)>[
-      ('Alert Live', const AlertLiveTab()),
+    final tabs = <(String, String, Widget)>[
+      (SubTabs.live, 'Alert Live', const AlertLiveTab()),
       if (role.canViewReports) ...[
-        ('Alert History', const AlertHistoryTab()),
-        ('Alert Summary', const AlertSummaryTab()),
+        (SubTabs.history, 'Alert History', const AlertHistoryTab()),
+        (SubTabs.summary, 'Alert Summary', const AlertSummaryTab()),
       ],
-      if (role.canViewMaintenance) ('Maintenance mode', const MaintenanceModeTab()),
-      if (canReview) ('PT / F review', const PtFReviewTab()),
+      if (role.canViewMaintenance)
+        (SubTabs.maintenance, 'Maintenance mode', const MaintenanceModeTab()),
+      if (canReview) (SubTabs.review, 'PT / F review', const PtFReviewTab()),
     ];
 
     if (tabs.length == 1) {
-      return Scaffold(appBar: const RdpmsAppBar(title: 'Alerts'), body: tabs.first.$2);
+      return Scaffold(
+        appBar: const RdpmsAppBar(title: 'Alerts'),
+        body: LookupsGate(kinds: _lookups, child: tabs.first.$3),
+      );
     }
 
     return DefaultTabController(
       key: ValueKey(tabs.length),
       length: tabs.length,
-      child: Scaffold(
-        appBar: RdpmsAppBar(
-          title: 'Alerts',
-          bottom: TabBar(
-            isScrollable: true,
-            tabAlignment: TabAlignment.start,
-            tabs: [for (final (label, _) in tabs) Tab(text: label)],
+      child: SubTabJump(
+        route: RouteNames.alerts,
+        tabs: [for (final (key, _, _) in tabs) key],
+        child: Scaffold(
+          appBar: RdpmsAppBar(
+            title: 'Alerts',
+            bottom: TabBar(
+              isScrollable: true,
+              tabAlignment: TabAlignment.start,
+              tabs: [for (final (_, label, _) in tabs) Tab(text: label)],
+            ),
+          ),
+          body: LookupsGate(
+            kinds: _lookups,
+            child: TabBarView(
+              children: [
+                for (final (_, _, view) in tabs) KeepAliveTab(child: view),
+              ],
+            ),
           ),
         ),
-        body: TabBarView(children: [for (final (_, view) in tabs) view]),
       ),
     );
   }

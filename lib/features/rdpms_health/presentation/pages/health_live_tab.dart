@@ -14,6 +14,8 @@ import '../../../../injection_container.dart';
 import '../../domain/entities/health_live.dart';
 import '../../domain/entities/station_health.dart';
 import '../bloc/health_live_bloc.dart';
+import '../../../connectivity/presentation/widgets/reload_when_online.dart';
+import '../../../../core/widgets/stale_data_note.dart';
 
 /// RDPMS Health Live (Annex E §9.1, Annex G): totals, faulty items (H01),
 /// table or pictorial view (H02).
@@ -46,16 +48,36 @@ class _HealthLiveViewState extends State<_HealthLiveView> {
     // FilterBar reports a restricted jurisdiction itself; otherwise load all here.
     if (!_started) {
       _started = true;
-      if (!Jurisdiction.of(context).isRestricted) _search(const LocationFilter());
+      if (!Jurisdiction.of(context).isRestricted) {
+        _search(const LocationFilter());
+      }
     }
   }
 
-  /// H01 totals and faults, H02 stations for the Pictorial view.
+  /// Last searched place, reloaded when the phone is back online.
+  LocationFilter? _location;
+
+  /// Place of the last H02 call, so the Pictorial view calls it only once
+  /// per search.
+  SearchFilterRequest? _pictorialRequest;
+
+  /// H01 totals and faults; H02 stations only when the Pictorial view is
+  /// shown (the Table view doesn't use them).
   void _search(LocationFilter location) {
+    _location = location;
     final request = SearchFilterRequest.fromLocation(location);
-    context.read<HealthLiveBloc>()
-      ..add(HealthLiveRequested(request))
-      ..add(HealthPictorialRequested(request));
+    context.read<HealthLiveBloc>().add(HealthLiveRequested(request));
+    _pictorialRequest = null;
+    if (_view == 'Pictorial') _loadPictorial();
+  }
+
+  void _loadPictorial() {
+    final request = SearchFilterRequest.fromLocation(
+      _location ?? const LocationFilter(),
+    );
+    if (request.sameAs(_pictorialRequest)) return;
+    _pictorialRequest = request;
+    context.read<HealthLiveBloc>().add(HealthPictorialRequested(request));
   }
 
   @override
@@ -63,42 +85,75 @@ class _HealthLiveViewState extends State<_HealthLiveView> {
     final state = context.watch<HealthLiveBloc>().state;
     final live = state.live;
 
-    return ListView(
-      children: [
-        FilterBar(
-          extraFilters: [
-            ViewToggle(options: const ['Table', 'Pictorial'], selected: _view, onChanged: (v) => setState(() => _view = v)),
-          ],
-          onSearch: _search,
-        ),
-        Padding(
-          padding: AppSpacing.screenPadding,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (live == null && state.loading) const AppLoader(),
-              if (live == null && !state.loading)
-                EmptyState(state.anyError ?? 'No data', icon: Icons.error_outline),
-              if (live != null) ...[
-                _Totals(live.totals),
-                const SectionTitle('Faulty items'),
-                if (_view == 'Table')
-                  AppDataTable(
-                    columns: const ['Station', 'Asset Type', 'Asset No.', 'Faulty Sensor', 'Faulty IoT', 'Faulty Network', 'Faulty Stn Gateway'],
-                    rows: live.faults
-                        .map((f) => <Object>[
-                              f.station, f.assetTypeName ?? '—', f.assetNumber ?? '—',
-                              f.faultySensor ?? '—', f.faultyIot ?? '—', f.faultyNetwork ?? '—', f.faultyGateway ?? '—',
-                            ])
-                        .toList(),
-                  )
-                else
-                  _PictorialView(state.stations ?? const []),
-              ],
+    return ReloadWhenOnline(
+      // Back online: reload with the current filter.
+      onReconnect: (_) => _search(_location ?? const LocationFilter()),
+      child: ListView(
+        children: [
+          FilterBar(
+            extraFilters: [
+              ViewToggle(
+                options: const ['Table', 'Pictorial'],
+                selected: _view,
+                onChanged: (v) {
+                  setState(() => _view = v);
+                  if (v == 'Pictorial') _loadPictorial();
+                },
+              ),
             ],
+            onSearch: _search,
           ),
-        ),
-      ],
+          Padding(
+            padding: AppSpacing.screenPadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (state.loading) const AppLoader(),
+                if (live == null && !state.loading)
+                  EmptyState(
+                    state.anyError ?? 'No data',
+                    icon: Icons.error_outline,
+                  ),
+                if (!state.loading &&
+                    state.error != null &&
+                    state.loadedAt != null)
+                  StaleDataNote(loadedAt: state.loadedAt!),
+                if (!state.loading && live != null) ...[
+                  _Totals(live.totals),
+                  const SectionTitle('Faulty items'),
+                  if (_view == 'Table')
+                    AppDataTable(
+                      columns: const [
+                        'Station',
+                        'Asset Type',
+                        'Asset No.',
+                        'Faulty Sensor',
+                        'Faulty IoT',
+                        'Faulty Network',
+                        'Faulty Stn Gateway',
+                      ],
+                      rows: live.faults
+                          .map(
+                            (f) => <Object>[
+                              f.station,
+                              f.assetTypeName ?? '—',
+                              f.assetNumber ?? '—',
+                              f.faultySensor ?? '—',
+                              f.faultyIot ?? '—',
+                              f.faultyNetwork ?? '—',
+                              f.faultyGateway ?? '—',
+                            ],
+                          )
+                          .toList(),
+                    )
+                  else
+                    _PictorialView(state.stations ?? const []),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -117,10 +172,20 @@ class _Totals extends StatelessWidget {
       crossAxisSpacing: 10,
       childAspectRatio: 2.2,
       children: [
-        _TotalTile('Sensors', totals.sensors, totals.faultySensors, Icons.sensors),
+        _TotalTile(
+          'Sensors',
+          totals.sensors,
+          totals.faultySensors,
+          Icons.sensors,
+        ),
         _TotalTile('IoTs', totals.iots, totals.faultyIots, Icons.memory),
         _TotalTile('Network', totals.network, totals.faultyNetwork, Icons.lan),
-        _TotalTile('Stn gateway', totals.gateways, totals.faultyGateways, Icons.router),
+        _TotalTile(
+          'Stn gateway',
+          totals.gateways,
+          totals.faultyGateways,
+          Icons.router,
+        ),
       ],
     );
   }
@@ -146,10 +211,19 @@ class _TotalTile extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(title, style: const TextStyle(fontWeight: FontWeight.w600)),
+                  Text(
+                    title,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
                   Text('Total $total', style: const TextStyle(fontSize: 12)),
-                  Text('Faulty $faulty',
-                      style: const TextStyle(fontSize: 12, color: AppColors.failure, fontWeight: FontWeight.w600)),
+                  Text(
+                    'Faulty $faulty',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.failure,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 ],
               ),
             ),
@@ -181,7 +255,8 @@ class _PictorialView extends StatelessWidget {
                 _StatusLine(
                   icon: Icons.router,
                   ok: s.gatewayWorking,
-                  text: '${s.station} – ${s.gatewayWorking ? 'Station gateway Healthy' : 'Station gateway Faulty'}',
+                  text:
+                      '${s.station} – ${s.gatewayWorking ? 'Station gateway Healthy' : 'Station gateway Faulty'}',
                   bold: true,
                 ),
                 const SizedBox(height: 4),
@@ -206,7 +281,12 @@ class _StatusLine extends StatelessWidget {
   final bool ok;
   final String text;
   final bool bold;
-  const _StatusLine({required this.icon, required this.ok, required this.text, this.bold = false});
+  const _StatusLine({
+    required this.icon,
+    required this.ok,
+    required this.text,
+    this.bold = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -215,7 +295,12 @@ class _StatusLine extends StatelessWidget {
         Icon(icon, color: ok ? AppColors.healthy : AppColors.failure),
         const SizedBox(width: 8),
         Expanded(
-          child: Text(text, style: TextStyle(fontWeight: bold ? FontWeight.w700 : FontWeight.w500)),
+          child: Text(
+            text,
+            style: TextStyle(
+              fontWeight: bold ? FontWeight.w700 : FontWeight.w500,
+            ),
+          ),
         ),
       ],
     );
@@ -235,26 +320,38 @@ class _IotRow extends StatelessWidget {
         children: [
           Tooltip(
             message: iot.working ? 'IoT Healthy' : 'IoT Faulty',
-            child: Icon(Icons.memory, size: 18, color: iot.working ? AppColors.healthy : AppColors.failure),
+            child: Icon(
+              Icons.memory,
+              size: 18,
+              color: iot.working ? AppColors.healthy : AppColors.failure,
+            ),
           ),
           const SizedBox(width: 6),
-          SizedBox(width: 80, child: Text(iot.assetNumber, style: const TextStyle(fontSize: 12))),
+          SizedBox(
+            width: 80,
+            child: Text(iot.assetNumber, style: const TextStyle(fontSize: 12)),
+          ),
           Expanded(
             child: Wrap(
               spacing: 4,
               runSpacing: 4,
               children: iot.sensors
-                  .map((sensor) => Tooltip(
-                        message: '${sensor.name}: ${sensor.working ? 'Sensor Healthy' : 'Sensor Faulty'}',
-                        child: Container(
-                          width: 10,
-                          height: 10,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: sensor.working ? AppColors.healthy : AppColors.failure,
-                          ),
+                  .map(
+                    (sensor) => Tooltip(
+                      message:
+                          '${sensor.name}: ${sensor.working ? 'Sensor Healthy' : 'Sensor Faulty'}',
+                      child: Container(
+                        width: 10,
+                        height: 10,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: sensor.working
+                              ? AppColors.healthy
+                              : AppColors.failure,
                         ),
-                      ))
+                      ),
+                    ),
+                  )
                   .toList(),
             ),
           ),

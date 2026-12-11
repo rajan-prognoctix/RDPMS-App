@@ -21,7 +21,7 @@ class AssetDetailBloc extends Bloc<AssetDetailEvent, AssetDetailState> {
     AssetDetailRequested event,
     Emitter<AssetDetailState> emit,
   ) async {
-    // Keep the previous rows on screen while the new search loads.
+    // Step 1: show the loader (the page hides the old data meanwhile).
     emit(state.copyWith(status: BlocStatus.loading, error: () => null));
 
     final result = await getAssetDetail(event.request);

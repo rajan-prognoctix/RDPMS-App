@@ -12,10 +12,12 @@ class EquipmentRoomRepositoryImpl implements EquipmentRoomRepository {
   EquipmentRoomRepositoryImpl({required this.remote});
 
   @override
-  Future<Either<Failure, List<EquipmentRoomReading>>> getLive(SearchFilterRequest request) =>
-      apiCall(() => remote.getLive(request));
+  Future<Either<Failure, List<EquipmentRoomReading>>> getLive(
+    SearchFilterRequest request,
+  ) => apiCall(() => remote.getLive(request));
 
   @override
-  Future<Either<Failure, List<EquipmentRoomReading>>> getHistory(SearchFilterRequest request) =>
-      apiCall(() => remote.getHistory(request));
+  Future<Either<Failure, List<EquipmentRoomReading>>> getHistory(
+    SearchFilterRequest request,
+  ) => apiCall(() => remote.getHistory(request));
 }

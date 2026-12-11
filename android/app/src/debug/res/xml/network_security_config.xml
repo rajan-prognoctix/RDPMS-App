@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: the test API gateway is plain HTTP. Release builds
+     keep Android's default (HTTPS only) — STQC "safe to host" (§11.16). -->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">20.219.19.202</domain>
+    </domain-config>
+</network-security-config>

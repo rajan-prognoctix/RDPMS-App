@@ -2,7 +2,7 @@ import 'package:equatable/equatable.dart';
 
 import '../../../../core/mock/mock_models.dart';
 
-/// The Alert object of the API document (D01, D02, D05, D07, F02).
+/// The Alert object of the API document (D01, D02, D05, D07).
 ///
 /// D05 Alert History adds [status], [feedback], [feedbackAt], the maintainer
 /// fields and [remarks]; they are null in the other APIs.

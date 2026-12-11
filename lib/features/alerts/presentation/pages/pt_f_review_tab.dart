@@ -12,13 +12,16 @@ import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/common_widgets.dart';
 import '../../../../core/widgets/gradient_button.dart';
+import '../../../../core/widgets/stale_data_note.dart';
 import '../../../../core/widgets/status_badge.dart';
 import '../../../../injection_container.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
+import '../../../connectivity/presentation/bloc/connectivity_context.dart';
 import '../../domain/entities/alert.dart';
 import '../../domain/entities/review_item.dart';
 import '../bloc/alert_review_bloc.dart';
 import '../widgets/final_feedback_sheet.dart';
+import '../../../connectivity/presentation/widgets/reload_when_online.dart';
 
 /// PT / F review for JE/SSE (Annex D §6.1–6.2, §7; Annex E §7.1 and §7.4 note;
 /// fields from design W08). When the maintainer gives PT or F, the vendor adds
@@ -30,7 +33,11 @@ class PtFReviewTab extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => sl<AlertReviewBloc>()..add(const AlertReviewsRequested()),
-      child: const _PtFReviewView(),
+      child: ReloadWhenOnline(
+        onReconnect: (context) =>
+            context.read<AlertReviewBloc>().add(const AlertReviewsRequested()),
+        child: const _PtFReviewView(),
+      ),
     );
   }
 }
@@ -51,7 +58,8 @@ class _PtFReviewViewState extends State<_PtFReviewView> {
       context,
       item.toAlert(),
       bloc: bloc,
-      onSave: (request) => bloc.add(AlertReviewSubmitted(item.alert.id, request)),
+      onSave: (request) =>
+          bloc.add(AlertReviewSubmitted(item.alert.id, request)),
     );
   }
 
@@ -59,6 +67,7 @@ class _PtFReviewViewState extends State<_PtFReviewView> {
   Widget build(BuildContext context) {
     final state = context.watch<AlertReviewBloc>().state;
     final canReview = context.watchCanReviewFeedback();
+    final online = context.watchIsOnline();
     int count(ReviewStage s) => state.items(ReviewStages.of(s)).length;
     final shown = state.items(ReviewStages.of(_stage));
 
@@ -92,7 +101,9 @@ class _PtFReviewViewState extends State<_PtFReviewView> {
           ],
         ),
         const SizedBox(height: 4),
-        if (state.byStage.isEmpty && state.loading)
+        if (!state.loading && state.error != null && state.loadedAt != null)
+          StaleDataNote(loadedAt: state.loadedAt!),
+        if (state.loading)
           const AppLoader()
         else if (state.byStage.isEmpty && state.error != null)
           EmptyState(state.error!, icon: Icons.error_outline)
@@ -106,7 +117,8 @@ class _PtFReviewViewState extends State<_PtFReviewView> {
             _ReviewCard(
               item: item,
               canReview: canReview,
-              onReview: () => _review(item),
+              // Needs the server: disabled while offline.
+              onReview: online ? () => _review(item) : null,
             ),
       ],
     );
@@ -116,7 +128,7 @@ class _PtFReviewViewState extends State<_PtFReviewView> {
 class _ReviewCard extends StatelessWidget {
   final ReviewItem item;
   final bool canReview;
-  final VoidCallback onReview;
+  final VoidCallback? onReview;
 
   const _ReviewCard({
     required this.item,
@@ -189,8 +201,12 @@ class _ReviewCard extends StatelessWidget {
           _Block(
             title: 'Vendor remark',
             heading: item.vendorRemark,
-            body: item.vendorRemark == null ? 'Waiting for the vendor remark.' : null,
-            by: item.vendorRemark == null && item.vendorDueBy != null ? 'Due by' : null,
+            body: item.vendorRemark == null
+                ? 'Waiting for the vendor remark.'
+                : null,
+            by: item.vendorRemark == null && item.vendorDueBy != null
+                ? 'Due by'
+                : null,
             time: item.vendorRemark == null ? item.vendorDueBy : item.vendorAt,
           ),
           const SizedBox(height: 10),

@@ -22,6 +22,12 @@ final class AlertLiveReloaded extends AlertLiveEvent {
   const AlertLiveReloaded();
 }
 
+/// Timer on the Alert Live screen: ask F02 for alerts raised since the last
+/// check; when there are any, reload D01 in the background.
+final class AlertLiveNewAlertsChecked extends AlertLiveEvent {
+  const AlertLiveNewAlertsChecked();
+}
+
 /// Ack tapped on an alert card (D03).
 final class AlertAcknowledged extends AlertLiveEvent {
   final String alertId;

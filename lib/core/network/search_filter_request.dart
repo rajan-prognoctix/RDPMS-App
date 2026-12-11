@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../utils/date_formats.dart';
 import '../widgets/filter_bar.dart';
 import '../widgets/filter_fields.dart';
@@ -59,14 +61,18 @@ class SearchFilterRequest {
       division: [if (filter.dc != null) filter.dc!],
       station: filter.stations.values.toList(),
       // The API uses upper-case codes: FAILURE / PREDICTIVE, PENDING / CLEARED.
-      alertType: values(FilterFields.alertTypeKey).map((v) => v.toUpperCase()).toList(),
+      alertType: values(FilterFields.alertTypeKey)
+          .map((v) => v.toUpperCase())
+          .toList(),
       assetType: values(FilterFields.assetTypeKey),
       assetNumber: [
         for (final key in values(FilterFields.assetNumberKey))
           (station: key.split('|').first, asset: key.split('|').last),
       ],
       cause: values(FilterFields.causeKey),
-      alertStatus: values(FilterFields.statusKey).map((v) => v.toUpperCase()).toList(),
+      alertStatus: values(FilterFields.statusKey)
+          .map((v) => v.toUpperCase())
+          .toList(),
       alertFeedback: values(FilterFields.feedbackKey),
       roomType: values(roomTypeKey),
       assetMake: values(assetMakeKey),
@@ -82,14 +88,13 @@ class SearchFilterRequest {
     LocationFilter location, {
     DateTime? from,
     DateTime? to,
-  }) =>
-      SearchFilterRequest(
-        zone: [if (location.zc != null) location.zc!],
-        division: [if (location.dc != null) location.dc!],
-        station: [if (location.sc != null) location.sc!],
-        from: from,
-        to: to,
-      );
+  }) => SearchFilterRequest(
+    zone: [if (location.zc != null) location.zc!],
+    division: [if (location.dc != null) location.dc!],
+    station: [if (location.sc != null) location.sc!],
+    from: from,
+    to: to,
+  );
 
   /// Page filter key → name sent in `combine`.
   static const _combineNames = {
@@ -99,24 +104,50 @@ class SearchFilterRequest {
     FilterFields.causeKey: 'cause',
   };
 
-  Map<String, dynamic> toJson() => {
-        'zone': zone,
-        'division': division,
-        'station': station,
-        'alert_type': alertType,
-        'asset_type': assetType,
-        'asset_number': [
-          for (final a in assetNumber) {'station': a.station, 'asset': a.asset},
-        ],
-        'cause': cause,
-        'alert_status': alertStatus,
-        // Not in the API document's SearchFilter, but Alert History filters by
-        // Alert Feedback (Annex E p.168).
-        'alert_feedback': alertFeedback,
-        'room_type': roomType,
-        'asset_make': assetMake,
-        'combine': combine,
-        if (from != null) 'from': DateFormats.api(from!),
-        if (to != null) 'to': DateFormats.api(to!),
-      };
+  /// True when [other] asks for the same data (same body). Used to keep the
+  /// data on screen when reloading the same search fails (offline).
+  bool sameAs(SearchFilterRequest? other) =>
+      other != null && jsonEncode(toJson()) == jsonEncode(other.toJson());
+
+  /// Body with only the place keys `zone`, `division` and `station`, for
+  /// APIs that take nothing else (C01 dashboard summary: all three required,
+  /// `["ALL"]` = every value).
+  Map<String, dynamic> toPlacesJson() {
+    List<String> orAll(List<String> values) =>
+        values.isEmpty ? const ['ALL'] : values;
+    return {
+      'zone': orAll(zone),
+      'division': orAll(division),
+      'station': orAll(station),
+    };
+  }
+
+  /// Body as the gateway expects it (Swagger `SearchFilter`):
+  /// - zone / division / station / asset_type: an empty list is sent as
+  ///   `["ALL"]` (C01 and H01 reject an empty list).
+  /// - other filters: left out when empty (= no filter).
+  /// - asset_number: plain asset number codes, e.g. `["PT-101"]`.
+  Map<String, dynamic> toJson() {
+    List<String> orAll(List<String> values) =>
+        values.isEmpty ? const ['ALL'] : values;
+    final assetNumbers = {for (final a in assetNumber) a.asset}.toList();
+    return {
+      'zone': orAll(zone),
+      'division': orAll(division),
+      'station': orAll(station),
+      if (alertType.isNotEmpty) 'alert_type': alertType,
+      'asset_type': orAll(assetType),
+      if (assetNumbers.isNotEmpty) 'asset_number': assetNumbers,
+      if (cause.isNotEmpty) 'cause': cause,
+      if (alertStatus.isNotEmpty) 'alert_status': alertStatus,
+      // Alert History filters by Alert Feedback (Annex E p.168); the
+      // gateway's key is `feedbacks`.
+      if (alertFeedback.isNotEmpty) 'feedbacks': alertFeedback,
+      if (roomType.isNotEmpty) 'room_type': roomType,
+      if (assetMake.isNotEmpty) 'asset_make': assetMake,
+      'combine': combine,
+      if (from != null) 'from': DateFormats.api(from!),
+      if (to != null) 'to': DateFormats.api(to!),
+    };
+  }
 }

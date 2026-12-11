@@ -18,6 +18,10 @@ class AppConstants {
   /// with the real `ApiEndpoints.baseUrl`.
   static const bool useMockApi = true;
 
+  /// While [useMockApi] is true: how long each mock call waits, like a real
+  /// server, so screens show their loader.
+  static const Duration mockApiDelay = Duration(milliseconds: 800);
+
   /// Demo OTPs and other test data may be shown only with the mock API in a
   /// debug build — never in a release build (STQC "safe to host", §11.16).
   static const bool showDemoData = useMockApi && kDebugMode;
@@ -26,11 +30,10 @@ class AppConstants {
   /// time (API document §4: "the UI keeps them for 10 minutes").
   static const Duration lookupsMaxAge = Duration(minutes: 10);
 
-  /// How often the app asks F02 (GET /alerts/new) for alerts raised since the
-  /// last reply while signed in. API document F02/F04 setting (15 s while the
-  /// live hub is not connected), not an RDSO value; Annex D §18 asks for an
-  /// event to reach the application within one minute.
-  static const Duration newAlertsPollInterval = Duration(seconds: 15);
+  /// Alert Live asks F02 for new alerts this often while it is on screen,
+  /// so an event reaches the app within 1 minute (§11.3, Annex D §18 — a
+  /// default the Zonal Railway can change).
+  static const Duration newAlertsPollInterval = Duration(minutes: 1);
 
   static const Duration connectTimeout = Duration(seconds: 30);
   static const Duration receiveTimeout = Duration(seconds: 30);
@@ -44,4 +47,7 @@ class AppConstants {
   static const String fcmTokenKey = 'fcm_token';
   static const String deviceIdKey = 'device_id';
   static const String deviceKeyKey = 'device_key';
+
+  /// Set on first start; missing means a fresh install (see `LocalStorageImpl.create`).
+  static const String installedKey = 'app_installed';
 }

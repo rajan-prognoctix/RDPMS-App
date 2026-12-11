@@ -80,10 +80,10 @@ class _AlertHistoryViewState extends State<_AlertHistoryView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (alerts == null && state.loading) const AppLoader(),
+              if (state.loading) const AppLoader(),
               if (alerts == null && !state.loading)
                 EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
-              if (alerts != null) ...[
+              if (!state.loading && alerts != null) ...[
                 SectionTitle(
                   '${alerts.length} alerts',
                   trailing: const DownloadButton(),

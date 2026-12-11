@@ -8,6 +8,7 @@ import '../entities/alert_detail.dart';
 import '../entities/alert_live.dart';
 import '../entities/alert_requests.dart';
 import '../entities/alert_summary_row.dart';
+import '../entities/new_alerts.dart';
 import '../entities/review_item.dart';
 import '../repositories/alerts_repository.dart';
 
@@ -30,6 +31,16 @@ class GetAlertDetail implements UseCase<AlertDetail, String> {
   @override
   Future<Either<Failure, AlertDetail>> call(String params) =>
       repository.getAlertDetail(params);
+}
+
+/// F02 — alerts raised after a time (polling); params = since.
+class GetNewAlerts implements UseCase<NewAlerts, DateTime> {
+  final AlertsRepository repository;
+  GetNewAlerts(this.repository);
+
+  @override
+  Future<Either<Failure, NewAlerts>> call(DateTime params) =>
+      repository.getNewAlerts(params);
 }
 
 /// D03 — acknowledge an alert; params = alert id.

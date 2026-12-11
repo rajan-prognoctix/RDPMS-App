@@ -9,10 +9,14 @@ import 'presentation/bloc/equipment_room_live_bloc.dart';
 /// Registers the Equipment room feature (I01, I02).
 void initEquipmentRoom() {
   // Data source
-  sl.registerLazySingleton<EquipmentRoomRemoteDataSource>(() => EquipmentRoomRemoteDataSourceImpl(sl()));
+  sl.registerLazySingleton<EquipmentRoomRemoteDataSource>(
+    () => EquipmentRoomRemoteDataSourceImpl(sl()),
+  );
 
   // Repository
-  sl.registerLazySingleton<EquipmentRoomRepository>(() => EquipmentRoomRepositoryImpl(remote: sl()));
+  sl.registerLazySingleton<EquipmentRoomRepository>(
+    () => EquipmentRoomRepositoryImpl(remote: sl()),
+  );
 
   // Use cases
   sl.registerLazySingleton(() => GetEquipmentRoomLive(sl()));
@@ -20,5 +24,7 @@ void initEquipmentRoom() {
 
   // Blocs (factory: new instance for each page)
   sl.registerFactory(() => EquipmentRoomLiveBloc(getEquipmentRoomLive: sl()));
-  sl.registerFactory(() => EquipmentRoomHistoryBloc(getEquipmentRoomHistory: sl()));
+  sl.registerFactory(
+    () => EquipmentRoomHistoryBloc(getEquipmentRoomHistory: sl()),
+  );
 }

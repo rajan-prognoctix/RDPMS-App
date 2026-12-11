@@ -118,16 +118,20 @@ class ChangePasswordRequestModel {
 }
 
 /// A05 — auto sign-in on a known phone (POST /auth/device/auto-login).
+/// The gateway requires `userId` + `deviceKey`; `deviceId` is extra.
 class AutoLoginRequestModel {
+  final String userId;
   final String deviceId;
   final String deviceKey;
 
   const AutoLoginRequestModel({
+    required this.userId,
     required this.deviceId,
     required this.deviceKey,
   });
 
   Map<String, dynamic> toJson() => {
+    'userId': userId,
     'deviceId': deviceId,
     'deviceKey': deviceKey,
   };

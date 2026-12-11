@@ -20,9 +20,12 @@ import '../../../../core/widgets/search_filter_sheet.dart';
 import '../../../../core/widgets/zone_division_header.dart';
 import '../../../../injection_container.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
+import '../../../connectivity/presentation/bloc/connectivity_context.dart';
+import '../../../connectivity/presentation/widgets/reload_when_online.dart';
 import '../../domain/entities/alert_requests.dart';
 import '../../domain/entities/maintenance_entry.dart';
 import '../bloc/maintenance_bloc.dart';
+import '../../../../core/widgets/stale_data_note.dart';
 
 /// How far ahead a maintenance period can be planned (Activate form and filter).
 const _maxDaysAhead = 30;
@@ -43,7 +46,9 @@ class MaintenanceModeTab extends StatelessWidget {
     final today = DateTime(now.year, now.month, now.day);
     return SearchFilter.start(j).copyWith(
       from: today,
-      to: today.add(const Duration(days: _maxDaysAhead, hours: 23, minutes: 59)),
+      to: today.add(
+        const Duration(days: _maxDaysAhead, hours: 23, minutes: 59),
+      ),
     );
   }
 
@@ -51,7 +56,9 @@ class MaintenanceModeTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final start = _startFilter(Jurisdiction.of(context));
     return BlocProvider(
-      create: (_) => sl<MaintenanceBloc>()..add(MaintenanceRequested(SearchFilterRequest.fromFilter(start))),
+      create: (_) =>
+          sl<MaintenanceBloc>()
+            ..add(MaintenanceRequested(SearchFilterRequest.fromFilter(start))),
       child: BlocListener<MaintenanceBloc, MaintenanceState>(
         // Change shows its result from the change sheet.
         listenWhen: (prev, curr) =>
@@ -70,8 +77,8 @@ class MaintenanceModeTab extends StatelessWidget {
     final text = state.actionStatus.isFailure
         ? state.actionError ?? ''
         : state.action == MaintenanceAction.clear
-            ? 'Maintenance mode cleared for $asset'
-            : 'Maintenance mode active for $asset';
+        ? 'Maintenance mode cleared for $asset'
+        : 'Maintenance mode active for $asset';
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(text)));
@@ -100,7 +107,9 @@ class _MaintenanceModeViewState extends State<_MaintenanceModeView> {
 
   void _search(SearchFilter filter) {
     setState(() => _filter = filter);
-    context.read<MaintenanceBloc>().add(MaintenanceRequested(SearchFilterRequest.fromFilter(filter)));
+    context.read<MaintenanceBloc>().add(
+      MaintenanceRequested(SearchFilterRequest.fromFilter(filter)),
+    );
   }
 
   void _showMessage(String text) {
@@ -111,10 +120,7 @@ class _MaintenanceModeViewState extends State<_MaintenanceModeView> {
 
   /// Filters of the active list (Annex E §7.4): Zone, Division, Station
   /// (built in) + Asset type, Asset number.
-  static final _fields = [
-    FilterFields.assetType(),
-    FilterFields.assetNumber(),
-  ];
+  static final _fields = [FilterFields.assetType(), FilterFields.assetNumber()];
 
   Future<DateTime?> _pickDate(DateTime initial) async {
     // An existing period may start before yesterday or end after the limit
@@ -151,15 +157,15 @@ class _MaintenanceModeViewState extends State<_MaintenanceModeView> {
 
     // Re-activating the same asset modifies its period (Annex D §5.3).
     context.read<MaintenanceBloc>().add(
-          MaintenanceActivated(
-            MaintenanceRequest(
-              station: asset.sc,
-              assetNumber: asset.assetNumberCode,
-              from: _from,
-              to: _to,
-            ),
-          ),
-        );
+      MaintenanceActivated(
+        MaintenanceRequest(
+          station: asset.sc,
+          assetNumber: asset.assetNumberCode,
+          from: _from,
+          to: _to,
+        ),
+      ),
+    );
   }
 
   Widget _dateButton(String label, String value, VoidCallback onTap) =>
@@ -188,121 +194,129 @@ class _MaintenanceModeViewState extends State<_MaintenanceModeView> {
       builder: (_) => BlocProvider.value(
         value: bloc,
         child: StatefulBuilder(
-          builder: (sheetContext, setSheet) => BlocListener<MaintenanceBloc, MaintenanceState>(
-            listenWhen: (prev, curr) => prev.changeStatus != curr.changeStatus,
-            listener: (_, state) {
-              if (state.changeStatus.isSuccess) Navigator.of(sheetContext).pop(true);
-              if (state.changeStatus.isFailure) setSheet(() => error = state.actionError);
-            },
-            child: SafeArea(
-              child: Padding(
-                padding: AppSpacing.screenPadding,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    const Text(
-                      'Change maintenance time',
-                      style: AppTextStyles.cardTitle,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      '${m.station} · ${m.assetTypeName} · ${m.assetNumber}',
-                      style: AppTextStyles.caption,
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
+          builder: (sheetContext, setSheet) =>
+              BlocListener<MaintenanceBloc, MaintenanceState>(
+                listenWhen: (prev, curr) =>
+                    prev.changeStatus != curr.changeStatus,
+                listener: (_, state) {
+                  if (state.changeStatus.isSuccess) {
+                    Navigator.of(sheetContext).pop(true);
+                  }
+                  if (state.changeStatus.isFailure) {
+                    setSheet(() => error = state.actionError);
+                  }
+                },
+                child: SafeArea(
+                  child: Padding(
+                    padding: AppSpacing.screenPadding,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        Expanded(
-                          child: _dateButton(
-                            'From date',
-                            DateFormats.date(from),
-                            () async {
-                              final d = await _pickDate(from);
-                              if (d != null) setSheet(() => from = d);
-                            },
-                          ),
+                        const Text(
+                          'Change maintenance time',
+                          style: AppTextStyles.cardTitle,
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _dateButton(
-                            'From time',
-                            DateFormats.time(from),
-                            () async {
-                              final d = await _pickTime(from);
-                              if (d != null) setSheet(() => from = d);
-                            },
-                          ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${m.station} · ${m.assetTypeName} · ${m.assetNumber}',
+                          style: AppTextStyles.caption,
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _dateButton(
-                            'To date',
-                            DateFormats.date(to),
-                            () async {
-                              final d = await _pickDate(to);
-                              if (d != null) setSheet(() => to = d);
-                            },
-                          ),
+                        const SizedBox(height: 12),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _dateButton(
+                                'From date',
+                                DateFormats.date(from),
+                                () async {
+                                  final d = await _pickDate(from);
+                                  if (d != null) setSheet(() => from = d);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _dateButton(
+                                'From time',
+                                DateFormats.time(from),
+                                () async {
+                                  final d = await _pickTime(from);
+                                  if (d != null) setSheet(() => from = d);
+                                },
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _dateButton(
-                            'To time',
-                            DateFormats.time(to),
-                            () async {
-                              final d = await _pickTime(to);
-                              if (d != null) setSheet(() => to = d);
-                            },
-                          ),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _dateButton(
+                                'To date',
+                                DateFormats.date(to),
+                                () async {
+                                  final d = await _pickDate(to);
+                                  if (d != null) setSheet(() => to = d);
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _dateButton(
+                                'To time',
+                                DateFormats.time(to),
+                                () async {
+                                  final d = await _pickTime(to);
+                                  if (d != null) setSheet(() => to = d);
+                                },
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
-                    if (error != null) ...[
-                      const SizedBox(height: 8),
-                      Text(
-                        error!,
-                        style: AppTextStyles.caption.copyWith(
-                          color: AppColors.failure,
-                        ),
-                      ),
-                    ],
-                    const SizedBox(height: 12),
-                    GradientButton(
-                      label: 'SAVE',
-                      leadingIcon: Icons.check,
-                      onPressed: () {
-                        if (!to.isAfter(from)) {
-                          setSheet(() => error = '"To" must be after "From"');
-                          return;
-                        }
-                        // E02 with the same asset changes its period. The
-                        // listener above closes the sheet or shows the error.
-                        bloc.add(
-                          MaintenanceChanged(
-                            MaintenanceRequest(
-                              station: m.station,
-                              assetNumber: m.assetNumber,
-                              from: from,
-                              to: to,
+                        if (error != null) ...[
+                          const SizedBox(height: 8),
+                          Text(
+                            error!,
+                            style: AppTextStyles.caption.copyWith(
+                              color: AppColors.failure,
                             ),
                           ),
-                        );
-                      },
+                        ],
+                        const SizedBox(height: 12),
+                        GradientButton(
+                          label: 'SAVE',
+                          leadingIcon: Icons.check,
+                          onPressed: () {
+                            if (!to.isAfter(from)) {
+                              setSheet(
+                                () => error = '"To" must be after "From"',
+                              );
+                              return;
+                            }
+                            // E02 with the same asset changes its period. The
+                            // listener above closes the sheet or shows the error.
+                            bloc.add(
+                              MaintenanceChanged(
+                                MaintenanceRequest(
+                                  station: m.station,
+                                  assetNumber: m.assetNumber,
+                                  from: from,
+                                  to: to,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                        TextButton(
+                          onPressed: () => Navigator.of(sheetContext).pop(),
+                          child: const Text('Cancel'),
+                        ),
+                      ],
                     ),
-                    TextButton(
-                      onPressed: () => Navigator.of(sheetContext).pop(),
-                      child: const Text('Cancel'),
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-          ),
         ),
       ),
     );
@@ -342,11 +356,13 @@ class _MaintenanceModeViewState extends State<_MaintenanceModeView> {
   /// One active maintenance mode (design M10): station · asset number,
   /// asset type, period; Change and Clear side by side for Station users.
   Widget _activeCard(MaintenanceEntry m, bool canControl) {
+    // Change / Clear need the server: disabled while offline.
+    final online = context.watchIsOnline();
     Widget action({
       required String label,
       required IconData icon,
       required Color color,
-      required VoidCallback onPressed,
+      required VoidCallback? onPressed,
     }) => Expanded(
       child: OutlinedButton.icon(
         style: OutlinedButton.styleFrom(
@@ -428,14 +444,14 @@ class _MaintenanceModeViewState extends State<_MaintenanceModeView> {
                   label: 'Change',
                   icon: Icons.edit_outlined,
                   color: AppColors.primary,
-                  onPressed: () => _change(m),
+                  onPressed: online ? () => _change(m) : null,
                 ),
                 const SizedBox(width: 10),
                 action(
                   label: 'Clear',
                   icon: Icons.close,
                   color: AppColors.failure,
-                  onPressed: () => _confirmClear(m),
+                  onPressed: online ? () => _confirmClear(m) : null,
                 ),
               ],
             ),
@@ -635,8 +651,11 @@ class _MaintenanceModeViewState extends State<_MaintenanceModeView> {
             GradientButton(
               label: 'ACTIVATE',
               leadingIcon: Icons.power_settings_new,
-              loading: context.select((MaintenanceBloc b) => b.state.activating),
-              onPressed: _activate,
+              loading: context.select(
+                (MaintenanceBloc b) => b.state.activating,
+              ),
+              // Needs the server: disabled while offline.
+              onPressed: context.watchIsOnline() ? _activate : null,
             ),
           ],
         ),
@@ -652,70 +671,82 @@ class _MaintenanceModeViewState extends State<_MaintenanceModeView> {
     final active = state.entries;
     final isFiltered = _filter != null;
 
-    return ListView(
-      children: [
-        Padding(
-          padding: AppSpacing.screenPadding,
-          child: !canControl
-              ? const Card(
-                  margin: EdgeInsets.zero,
-                  child: ListTile(
-                    leading: Icon(
-                      Icons.visibility_outlined,
-                      color: AppColors.textMuted,
+    return ReloadWhenOnline(
+      // Back online: reload the active list with the current filter.
+      onReconnect: (_) => _search(_filter ?? widget.start),
+      child: ListView(
+        children: [
+          Padding(
+            padding: AppSpacing.screenPadding,
+            child: !canControl
+                ? const Card(
+                    margin: EdgeInsets.zero,
+                    child: ListTile(
+                      leading: Icon(
+                        Icons.visibility_outlined,
+                        color: AppColors.textMuted,
+                      ),
+                      title: Text('View only', style: AppTextStyles.cardTitle),
+                      subtitle: Text(
+                        'Station users activate and clear maintenance mode. You can see the active ones in your area.',
+                        style: AppTextStyles.caption,
+                      ),
                     ),
-                    title: Text('View only', style: AppTextStyles.cardTitle),
-                    subtitle: Text(
-                      'Station users activate and clear maintenance mode. You can see the active ones in your area.',
-                      style: AppTextStyles.caption,
-                    ),
-                  ),
-                )
-              : _form(jurisdiction),
-        ),
-        // Search the active maintenance cards below (design M04).
-        const Divider(height: 1, color: AppColors.border),
-        SearchFilterBar(
-          filter: _filter ?? widget.start,
-          reset: widget.start,
-          fields: _fields,
-          futureDays: _maxDaysAhead,
-          onSearch: _search,
-        ),
-        Padding(
-          padding: AppSpacing.screenPadding,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SectionTitle(
-                'Active maintenance modes (${active?.length ?? 0})',
-                trailing: const DownloadButton(),
-              ),
-              // "Zone XYZ / Division ABC" above the table (Annex G p.211).
-              ZoneDivisionHeader(jurisdiction: jurisdiction),
-              const SizedBox(height: 8),
-              if (active == null && state.loading) const AppLoader(),
-              if (active == null && !state.loading)
-                EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
-              if (active != null && active.isEmpty)
-                EmptyState(
-                  isFiltered
-                      ? 'No maintenance mode matches the filter'
-                      : 'No asset is in maintenance mode',
-                  icon: Icons.build_outlined,
-                ),
-              ...?active?.map((m) => _activeCard(m, canControl)),
-              const SizedBox(height: 8),
-              Text(
-                'Clears automatically at end time. If left active, a reminder alert is sent every '
-                '${MockData.maintenanceReminder['EOP']} (point machine), ${MockData.maintenanceReminder['DCT']} '
-                '(track circuit), ${MockData.maintenanceReminder['LED']} (signal).',
-                style: AppTextStyles.caption,
-              ),
-            ],
+                  )
+                : _form(jurisdiction),
           ),
-        ),
-      ],
+          // Search the active maintenance cards below (design M04).
+          const Divider(height: 1, color: AppColors.border),
+          SearchFilterBar(
+            filter: _filter ?? widget.start,
+            reset: widget.start,
+            fields: _fields,
+            futureDays: _maxDaysAhead,
+            onSearch: _search,
+          ),
+          Padding(
+            padding: AppSpacing.screenPadding,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SectionTitle(
+                  'Active maintenance modes (${active?.length ?? 0})',
+                  trailing: const DownloadButton(),
+                ),
+                // "Zone XYZ / Division ABC" above the table (Annex G p.211).
+                ZoneDivisionHeader(jurisdiction: jurisdiction),
+                const SizedBox(height: 8),
+                if (state.loading) const AppLoader(),
+                if (active == null && !state.loading)
+                  EmptyState(
+                    state.error ?? 'No data',
+                    icon: Icons.error_outline,
+                  ),
+                if (!state.loading &&
+                    state.error != null &&
+                    state.loadedAt != null)
+                  StaleDataNote(loadedAt: state.loadedAt!),
+                if (!state.loading && active != null && active.isEmpty)
+                  EmptyState(
+                    isFiltered
+                        ? 'No maintenance mode matches the filter'
+                        : 'No asset is in maintenance mode',
+                    icon: Icons.build_outlined,
+                  ),
+                if (!state.loading)
+                  ...?active?.map((m) => _activeCard(m, canControl)),
+                const SizedBox(height: 8),
+                Text(
+                  'Clears automatically at end time. If left active, a reminder alert is sent every '
+                  '${MockData.maintenanceReminder['EOP']} (point machine), ${MockData.maintenanceReminder['DCT']} '
+                  '(track circuit), ${MockData.maintenanceReminder['LED']} (signal).',
+                  style: AppTextStyles.caption,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -10,10 +10,12 @@ part 'equipment_room_history_event.dart';
 part 'equipment_room_history_state.dart';
 
 /// Equipment room History: I02 readings, newest first.
-class EquipmentRoomHistoryBloc extends Bloc<EquipmentRoomHistoryEvent, EquipmentRoomHistoryState> {
+class EquipmentRoomHistoryBloc
+    extends Bloc<EquipmentRoomHistoryEvent, EquipmentRoomHistoryState> {
   final GetEquipmentRoomHistory getEquipmentRoomHistory;
 
-  EquipmentRoomHistoryBloc({required this.getEquipmentRoomHistory}) : super(const EquipmentRoomHistoryState()) {
+  EquipmentRoomHistoryBloc({required this.getEquipmentRoomHistory})
+    : super(const EquipmentRoomHistoryState()) {
     on<EquipmentRoomHistoryRequested>(_onRequested);
   }
 
@@ -21,15 +23,17 @@ class EquipmentRoomHistoryBloc extends Bloc<EquipmentRoomHistoryEvent, Equipment
     EquipmentRoomHistoryRequested event,
     Emitter<EquipmentRoomHistoryState> emit,
   ) async {
-    // Keep the previous rows on screen while the new search loads.
+    // Step 1: show the loader (the page hides the old data meanwhile).
     emit(state.copyWith(status: BlocStatus.loading, error: () => null));
 
     final result = await getEquipmentRoomHistory(event.request);
 
-    emit(EquipmentRoomHistoryState(
-      status: result.isRight() ? BlocStatus.success : BlocStatus.failure,
-      readings: result.toNullable(),
-      error: result.getLeft().toNullable()?.message,
-    ));
+    emit(
+      EquipmentRoomHistoryState(
+        status: result.isRight() ? BlocStatus.success : BlocStatus.failure,
+        readings: result.toNullable(),
+        error: result.getLeft().toNullable()?.message,
+      ),
+    );
   }
 }

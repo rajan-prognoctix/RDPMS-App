@@ -1,8 +1,8 @@
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import 'core/constants/app_constants.dart';
 import 'core/network/api_client.dart';
+import 'core/services/network_info.dart';
 import 'core/services/photo_picker_service.dart';
 import 'core/storage/token_storage.dart';
 import 'features/admin/admin_injection.dart';
@@ -21,6 +21,7 @@ import 'features/auth/domain/usecases/session_usecases.dart';
 import 'features/auth/presentation/bloc/auth_bloc.dart';
 import 'features/auth/presentation/bloc/change_password_bloc.dart';
 import 'features/auth/presentation/bloc/recovery_bloc.dart';
+import 'features/connectivity/presentation/bloc/connectivity_bloc.dart';
 import 'features/dashboard/dashboard_injection.dart';
 import 'features/equipment_room/equipment_room_injection.dart';
 import 'features/lookups/lookups_injection.dart';
@@ -52,6 +53,10 @@ Future<void> initDependencies() async {
   sl.registerLazySingleton<LocalStorage>(() => storage);
   sl.registerLazySingleton<ApiClient>(() => ApiClient(sl()));
   sl.registerLazySingleton<PhotoPickerService>(() => PhotoPickerServiceImpl());
+  sl.registerLazySingleton<NetworkInfo>(() => NetworkInfoImpl());
+
+  // ---------- Feature: Internet status ----------
+  sl.registerFactory(() => ConnectivityBloc(networkInfo: sl()));
 
   // ---------- Feature: Auth ----------
   _initAuth();
@@ -86,24 +91,32 @@ Future<void> initDependencies() async {
 
 void _initNotifications() {
   // Singleton so the read state stays for the session (F03 has no "mark read" API).
-  sl.registerLazySingleton<NotificationRemoteDataSource>(() => NotificationRemoteDataSourceImpl(sl()));
-  sl.registerLazySingleton<NotificationRepository>(() => NotificationRepositoryImpl(remote: sl()));
+  sl.registerLazySingleton<NotificationRemoteDataSource>(
+    () => NotificationRemoteDataSourceImpl(sl()),
+  );
+  sl.registerLazySingleton<NotificationRepository>(
+    () => NotificationRepositoryImpl(remote: sl()),
+  );
   sl.registerLazySingleton(() => GetNotifications(sl()));
-  sl.registerLazySingleton(() => GetNewAlerts(sl()));
   sl.registerLazySingleton(() => MarkNotificationRead(sl()));
   sl.registerLazySingleton(() => MarkAllNotificationsRead(sl()));
-  sl.registerFactory(() => NotificationsBloc(
-        getNotifications: sl(),
-        getNewAlerts: sl(),
-        pollInterval: AppConstants.newAlertsPollInterval,
-        markNotificationRead: sl(),
-        markAllNotificationsRead: sl(),
-      ));
+  sl.registerFactory(
+    () => NotificationsBloc(
+      getNotifications: sl(),
+      markNotificationRead: sl(),
+      markAllNotificationsRead: sl(),
+      acknowledgeAlert: sl(),
+    ),
+  );
 }
 
 void _initProfile() {
-  sl.registerLazySingleton<ProfileLocalDataSource>(() => ProfileLocalDataSourceImpl(sl()));
-  sl.registerLazySingleton<ProfileRepository>(() => ProfileRepositoryImpl(local: sl()));
+  sl.registerLazySingleton<ProfileLocalDataSource>(
+    () => ProfileLocalDataSourceImpl(sl()),
+  );
+  sl.registerLazySingleton<ProfileRepository>(
+    () => ProfileRepositoryImpl(local: sl()),
+  );
   sl.registerLazySingleton(() => GetProfile(sl()));
   sl.registerLazySingleton(() => UpdateProfile(sl()));
   sl.registerFactory(() => ProfileBloc(getProfile: sl(), updateProfile: sl()));
@@ -111,8 +124,12 @@ void _initProfile() {
 
 void _initAuth() {
   //Data sources
-  sl.registerLazySingleton<AuthRemoteDataSource>(() => AuthRemoteDataSourceImpl(sl(), sl()));
-  sl.registerLazySingleton<AuthLocalDataSource>(() => AuthLocalDataSourceImpl(sl()));
+  sl.registerLazySingleton<AuthRemoteDataSource>(
+    () => AuthRemoteDataSourceImpl(sl(), sl()),
+  );
+  sl.registerLazySingleton<AuthLocalDataSource>(
+    () => AuthLocalDataSourceImpl(sl()),
+  );
 
   // Repository
   sl.registerLazySingleton<AuthRepository>(
@@ -134,15 +151,24 @@ void _initAuth() {
   sl.registerLazySingleton(() => ChangePassword(sl()));
 
   // Blocs (factory: new instance each time it's requested)
-  sl.registerFactory(() => AuthBloc(
-        login: sl(),
-        verifyOtp: sl(),
-        resendOtp: sl(),
-        autoLogin: sl(),
-        logout: sl(),
-        getCurrentUser: sl(),
-        refreshCurrentUser: sl(),
-      ));
-  sl.registerFactory(() => RecoveryBloc(requestOtp: sl(), verifyOtp: sl(), resendOtp: sl(), setPassword: sl()));
+  sl.registerFactory(
+    () => AuthBloc(
+      login: sl(),
+      verifyOtp: sl(),
+      resendOtp: sl(),
+      autoLogin: sl(),
+      logout: sl(),
+      getCurrentUser: sl(),
+      refreshCurrentUser: sl(),
+    ),
+  );
+  sl.registerFactory(
+    () => RecoveryBloc(
+      requestOtp: sl(),
+      verifyOtp: sl(),
+      resendOtp: sl(),
+      setPassword: sl(),
+    ),
+  );
   sl.registerFactory(() => ChangePasswordBloc(changePassword: sl()));
 }

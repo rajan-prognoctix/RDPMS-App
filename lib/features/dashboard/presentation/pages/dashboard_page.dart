@@ -12,10 +12,14 @@ import '../../../../core/widgets/common_widgets.dart';
 import '../../../../core/widgets/filter_bar.dart';
 import '../../../../core/widgets/rdpms_app_bar.dart';
 import '../../../../injection_container.dart';
+import '../../../connectivity/presentation/widgets/reload_when_online.dart';
+import '../../../lookups/domain/entities/lookup_lists.dart';
+import '../../../lookups/presentation/widgets/lookups_gate.dart';
 import '../../domain/entities/dashboard_summary.dart';
 import '../../domain/entities/server_utilisation.dart';
 import '../bloc/dashboard_bloc.dart';
 import '../widgets/asset_group_card.dart';
+import '../../../../core/widgets/stale_data_note.dart';
 
 /// Dashboard (Annex E §6, Annex G): live asset status, sensor/IoT health, server utilisation.
 class DashboardPage extends StatelessWidget {
@@ -30,97 +34,151 @@ class DashboardPage extends StatelessWidget {
   }
 }
 
-class _DashboardView extends StatelessWidget {
+class _DashboardView extends StatefulWidget {
   const _DashboardView();
+
+  @override
+  State<_DashboardView> createState() => _DashboardViewState();
+}
+
+class _DashboardViewState extends State<_DashboardView> {
+  /// True during pull to refresh: the RefreshIndicator shows its own
+  /// spinner, so the data stays on screen instead of the full loader.
+  bool _refreshing = false;
+
+  /// Pull to refresh: reload the dashboard (C01, C02) for the last searched
+  /// filter. The search lists are not reloaded here (LookupsGate keeps them).
+  Future<void> _refresh() async {
+    final dashboard = context.read<DashboardBloc>();
+    setState(() => _refreshing = true);
+    dashboard.add(const DashboardRefreshed());
+    try {
+      await dashboard.stream.firstWhere((s) => !s.status.isLoading);
+    } on StateError {
+      // The bloc closed first (e.g. signed out): nothing to wait for.
+    }
+    if (mounted) setState(() => _refreshing = false);
+  }
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<DashboardBloc>().state;
     final summary = state.summary;
+    final loading = state.loading && !_refreshing;
 
     return Scaffold(
       appBar: const RdpmsAppBar(title: 'Dashboard'),
-      body: ListView(
-        children: [
-          // Reports the jurisdiction filter on first build, which loads C01.
-          FilterBar(
-            onSearch: (f) => context.read<DashboardBloc>().add(DashboardRequested(SearchFilterRequest.fromLocation(f))),
-          ),
-          Padding(
-            padding: AppSpacing.screenPadding,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      // Only Zone ▸ Division ▸ Station lists (B01–B03) are needed here.
+      body: LookupsGate(
+        kinds: LookupKind.places,
+        child: ReloadWhenOnline(
+          // Back online: reload C01, C02 for the last searched filter.
+          onReconnect: (context) =>
+              context.read<DashboardBloc>().add(const DashboardRefreshed()),
+          child: RefreshIndicator(
+            onRefresh: _refresh,
+            child: ListView(
+              // Pull to refresh works even when the content is short.
+              physics: const AlwaysScrollableScrollPhysics(),
               children: [
-                if (summary == null && state.loading) const AppLoader(),
-                if (summary == null && !state.loading)
-                  EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
-                if (summary != null) ...[
-                  _TotalCard(
-                    healthy: summary.total.healthy,
-                    predictive: summary.total.predictive,
-                    failure: summary.total.failure,
+                // Reports the jurisdiction filter on first build, which loads C01.
+                FilterBar(
+                  onSearch: (f) => context.read<DashboardBloc>().add(
+                    DashboardRequested(SearchFilterRequest.fromLocation(f)),
                   ),
-                  const SectionTitle('Signalling assets'),
-                  // Two cards per row; the card sets its own height (two-line name).
-                  for (var i = 0; i < summary.assetTypes.length; i += 2)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 10),
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: _assetCard(summary.assetTypes[i])),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: i + 1 < summary.assetTypes.length
-                                ? _assetCard(summary.assetTypes[i + 1])
-                                : const SizedBox.shrink(),
-                          ),
-                        ],
-                      ),
-                    ),
-                  const SectionTitle('RDPMS health'),
-                  Row(
+                ),
+                Padding(
+                  padding: AppSpacing.screenPadding,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Expanded(
-                        child: _HealthCard(
-                          title: 'Sensors',
-                          healthy: summary.sensors.healthy,
-                          failed: summary.sensors.failed,
-                          // Switch to the Health tab (bottom bar index 3).
-                          onTap: () => context.go(RouteNames.health),
+                      if (loading) const AppLoader(),
+                      if (summary == null && !loading)
+                        EmptyState(
+                          state.error ?? 'No data',
+                          icon: Icons.error_outline,
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _HealthCard(
-                          title: 'IoT',
-                          healthy: summary.iots.healthy,
-                          failed: summary.iots.failed,
-                          onTap: () => context.go(RouteNames.health),
+                      if (!loading &&
+                          state.error != null &&
+                          state.loadedAt != null)
+                        StaleDataNote(loadedAt: state.loadedAt!),
+                      if (!loading && summary != null) ...[
+                        _TotalCard(
+                          healthy: summary.total.healthy,
+                          predictive: summary.total.predictive,
+                          failure: summary.total.failure,
                         ),
-                      ),
+                        const SectionTitle('Signalling assets'),
+                        // Two cards per row; the card sets its own height (two-line name).
+                        for (var i = 0; i < summary.assetTypes.length; i += 2)
+                          Padding(
+                            padding: const EdgeInsets.only(bottom: 10),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: _assetCard(summary.assetTypes[i]),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: i + 1 < summary.assetTypes.length
+                                      ? _assetCard(summary.assetTypes[i + 1])
+                                      : const SizedBox.shrink(),
+                                ),
+                              ],
+                            ),
+                          ),
+                        const SectionTitle('RDPMS health'),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _HealthCard(
+                                title: 'Sensors',
+                                healthy: summary.sensors.healthy,
+                                failed: summary.sensors.failed,
+                                // Switch to the Health tab (bottom bar index 3).
+                                onTap: () => context.go(RouteNames.health),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _HealthCard(
+                                title: 'IoT',
+                                healthy: summary.iots.healthy,
+                                failed: summary.iots.failed,
+                                onTap: () => context.go(RouteNames.health),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                      if (!loading && state.utilisation != null) ...[
+                        const SectionTitle('RDPMS application server'),
+                        _ServerUsageCard(usage: state.utilisation!),
+                      ],
                     ],
                   ),
-                ],
-                if (state.utilisation != null) ...[
-                  const SectionTitle('RDPMS application server'),
-                  _ServerUsageCard(usage: state.utilisation!),
-                ],
+                ),
               ],
             ),
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Widget _assetCard(AssetTypeCount t) =>
-      AssetGroupCard(group: DashboardGroup(t.name, t.healthy, t.predictive, t.failure));
+  Widget _assetCard(AssetTypeCount t) => AssetGroupCard(
+    group: DashboardGroup(t.name, t.healthy, t.predictive, t.failure),
+  );
 }
 
 class _TotalCard extends StatelessWidget {
   final int healthy, predictive, failure;
-  const _TotalCard({required this.healthy, required this.predictive, required this.failure});
+  const _TotalCard({
+    required this.healthy,
+    required this.predictive,
+    required this.failure,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -131,26 +189,50 @@ class _TotalCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Total assets: $total', style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16)),
+            Text(
+              'Total assets: $total',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 16),
+            ),
             const SizedBox(height: 10),
             ClipRRect(
               borderRadius: BorderRadius.circular(6),
               child: Row(
                 children: [
-                  Expanded(flex: healthy, child: Container(height: 10, color: AppColors.healthy)),
-                  Expanded(flex: predictive, child: Container(height: 10, color: AppColors.predictive)),
-                  Expanded(flex: failure, child: Container(height: 10, color: AppColors.failure)),
+                  Expanded(
+                    flex: healthy,
+                    child: Container(height: 10, color: AppColors.healthy),
+                  ),
+                  Expanded(
+                    flex: predictive,
+                    child: Container(height: 10, color: AppColors.predictive),
+                  ),
+                  Expanded(
+                    flex: failure,
+                    child: Container(height: 10, color: AppColors.failure),
+                  ),
                 ],
               ),
             ),
             const SizedBox(height: 12),
             Row(
               children: [
-                CounterChip(label: 'Healthy', count: healthy, color: AppColors.healthy),
+                CounterChip(
+                  label: 'Healthy',
+                  count: healthy,
+                  color: AppColors.healthy,
+                ),
                 const SizedBox(width: 8),
-                CounterChip(label: 'Predictive', count: predictive, color: AppColors.predictive),
+                CounterChip(
+                  label: 'Predictive',
+                  count: predictive,
+                  color: AppColors.predictive,
+                ),
                 const SizedBox(width: 8),
-                CounterChip(label: 'Failure', count: failure, color: AppColors.failure),
+                CounterChip(
+                  label: 'Failure',
+                  count: failure,
+                  color: AppColors.failure,
+                ),
               ],
             ),
           ],
@@ -164,7 +246,12 @@ class _HealthCard extends StatelessWidget {
   final String title;
   final int healthy, failed;
   final VoidCallback onTap;
-  const _HealthCard({required this.title, required this.healthy, required this.failed, required this.onTap});
+  const _HealthCard({
+    required this.title,
+    required this.healthy,
+    required this.failed,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -179,8 +266,14 @@ class _HealthCard extends StatelessWidget {
             children: [
               Text(title, style: const TextStyle(fontWeight: FontWeight.w700)),
               const SizedBox(height: 8),
-              Text('Healthy - $healthy', style: const TextStyle(color: AppColors.healthy)),
-              Text('Failed - $failed', style: const TextStyle(color: AppColors.failure)),
+              Text(
+                'Healthy - $healthy',
+                style: const TextStyle(color: AppColors.healthy),
+              ),
+              Text(
+                'Failed - $failed',
+                style: const TextStyle(color: AppColors.failure),
+              ),
             ],
           ),
         ),
@@ -197,7 +290,9 @@ class _ServerUsageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     Widget bar(String label, double v) {
-      final color = v > usage.limit / 100 ? AppColors.failure : AppColors.healthy;
+      final color = v > usage.limit / 100
+          ? AppColors.failure
+          : AppColors.healthy;
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: 6),
         child: Row(
@@ -212,7 +307,10 @@ class _ServerUsageCard extends StatelessWidget {
                 borderRadius: BorderRadius.circular(4),
               ),
             ),
-            SizedBox(width: 48, child: Text('${(v * 100).round()}%', textAlign: TextAlign.end)),
+            SizedBox(
+              width: 48,
+              child: Text('${(v * 100).round()}%', textAlign: TextAlign.end),
+            ),
           ],
         ),
       );
@@ -227,8 +325,10 @@ class _ServerUsageCard extends StatelessWidget {
             bar('RAM', usage.ram / 100),
             bar('Storage', usage.storage / 100),
             const SizedBox(height: 4),
-            Text('Limit: ${usage.limit.round()}% of available hardware',
-                style: TextStyle(fontSize: 11, color: Colors.black45)),
+            Text(
+              'Limit: ${usage.limit.round()}% of available hardware',
+              style: TextStyle(fontSize: 11, color: Colors.black45),
+            ),
           ],
         ),
       ),

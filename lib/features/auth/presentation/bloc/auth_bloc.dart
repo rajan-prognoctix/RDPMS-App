@@ -50,6 +50,20 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
       LoginParams(userId: event.userId, password: event.password),
     );
     emit(result.fold((failure) => AuthError(failure.message), _stateFor));
+    await _completeUser(emit);
+  }
+
+  /// The login reply may carry only id, name and role. When the jurisdiction
+  /// or designation is missing, read them once from A09 (GET /me), so the
+  /// filters show only the user's own places and JE/SSE get the PT / F
+  /// review tab from the first screen. Keeps the signed-in user on error.
+  Future<void> _completeUser(Emitter<AuthState> emit) async {
+    final current = state;
+    if (current is! Authenticated) return;
+    final data = current.user.data;
+    if (data?.jurisdictionCodes != null && data?.designation != null) return;
+    final fresh = (await refreshCurrentUser(const NoParams())).toNullable();
+    if (fresh != null && state is Authenticated) emit(Authenticated(fresh));
   }
 
   Future<void> _onOtpSubmitted(
@@ -79,6 +93,7 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         _stateFor,
       ),
     );
+    await _completeUser(emit);
   }
 
   Future<void> _onOtpResend(

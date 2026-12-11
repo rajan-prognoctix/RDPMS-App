@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:dio/dio.dart';
@@ -10,9 +9,12 @@ import '../error/error_messages.dart';
 import '../error/exceptions.dart';
 import '../storage/token_storage.dart';
 import 'api_endpoints.dart';
+import 'api_logger.dart';
+import 'mock_api.dart';
 
 class ApiClient {
   final Dio _dio;
+  final LocalStorage _storage;
 
   final _sessionEnded = StreamController<String>.broadcast();
 
@@ -21,7 +23,8 @@ class ApiClient {
   Stream<String> get sessionEnded => _sessionEnded.stream;
 
   ApiClient(LocalStorage storage)
-    : _dio = Dio(
+    : _storage = storage,
+      _dio = Dio(
         BaseOptions(
           baseUrl: ApiEndpoints.baseUrl,
           connectTimeout: AppConstants.connectTimeout,
@@ -32,8 +35,10 @@ class ApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
+          // A call made with its own token (see [post] `token`) keeps it.
           final token = storage.token;
-          if (token != null) {
+          if (token != null &&
+              !options.headers.containsKey('Authorization')) {
             options.headers['Authorization'] = 'Bearer $token';
           }
           handler.next(options);
@@ -45,25 +50,79 @@ class ApiClient {
     }
   }
 
-  Future<dynamic> get(String path, {Map<String, dynamic>? query}) =>
-      _request(() => _dio.get(path, queryParameters: query));
+  Future<dynamic> get(String path, {Map<String, dynamic>? query}) => _request(
+    'GET',
+    path,
+    query: query,
+    () => _dio.get(path, queryParameters: query),
+  );
 
-  Future<dynamic> post(String path, {Object? data}) =>
-      _request(() => _dio.post(path, data: data));
+  /// [token]: send this access token instead of the saved one (logout runs
+  /// after the saved token has already been cleared).
+  Future<dynamic> post(String path, {Object? data, String? token}) => _request(
+    'POST',
+    path,
+    data: data,
+    () => _dio.post(path, data: data, options: _withToken(token)),
+  );
 
-  Future<dynamic> put(String path, {Object? data}) =>
-      _request(() => _dio.put(path, data: data));
+  /// [token]: as in [post].
+  Future<dynamic> put(String path, {Object? data, String? token}) => _request(
+    'PUT',
+    path,
+    data: data,
+    () => _dio.put(path, data: data, options: _withToken(token)),
+  );
+
+  static Options? _withToken(String? token) => token == null
+      ? null
+      : Options(headers: {'Authorization': 'Bearer $token'});
 
   Future<dynamic> delete(String path, {Object? data}) =>
-      _request(() => _dio.delete(path, data: data));
+      _request('DELETE', path, data: data, () => _dio.delete(path, data: data));
 
-  Future<dynamic> _request(Future<Response> Function() call) async {
+  Future<dynamic> _request(
+    String method,
+    String path,
+    Future<Response> Function() call, {
+    Object? data,
+    Map<String, dynamic>? query,
+  }) async {
+    // Mock mode: send only the endpoints already switched to the real server
+    // (`ApiEndpoints.live`). For the rest, hand the request to `callApi`,
+    // which logs it and returns the mock data instead.
+    if (AppConstants.useMockApi && !ApiEndpoints.isLive(path)) {
+      final uri = Uri.parse('${ApiEndpoints.baseUrl}$path').replace(
+        queryParameters: query?.map((k, v) => MapEntry(k, '$v')),
+      );
+      throw MockRequest(method: method, url: uri.toString(), body: data);
+    }
+
     try {
       final response = await call();
-      return response.data;
+      return _unwrap(response.data);
     } on DioException catch (e) {
       throw _mapError(e);
     }
+  }
+
+  /// The gateway wraps every reply as `{ success, message, data }` (Swagger
+  /// "RDPMS API Gateway"). Returns `data`; `success: false` becomes a
+  /// [ServerException] with the server's message. A reply without the
+  /// wrapper is returned as it is.
+  static dynamic _unwrap(dynamic body) {
+    if (body is Map && body['success'] is bool && body.containsKey('data')) {
+      if (body['success'] != true) {
+        final message = body['message'];
+        throw ServerException(
+          message is String && message.trim().isNotEmpty
+              ? message
+              : ErrorMessages.server,
+        );
+      }
+      return body['data'];
+    }
+    return body;
   }
 
   /// Turns a [DioException] into a [NetworkException] / [ServerException].
@@ -104,8 +163,16 @@ class ApiClient {
         // meant for the user, so it is shown in every build.
         final serverText = _serverMessage(e.response?.data);
         // 401 on a sign-in call means a wrong password; anywhere else the
-        // session has ended.
-        if (status == 401 && !uri.path.contains('/auth/')) {
+        // session has ended. Only for the current token: a 401 for a token
+        // that was already signed out (late logout call) must not end a new
+        // session.
+        final sentAuth = e.requestOptions.headers['Authorization'];
+        final currentAuth = _storage.token == null
+            ? null
+            : 'Bearer ${_storage.token}';
+        if (status == 401 &&
+            !uri.path.contains('/auth/') &&
+            sentAuth == currentAuth) {
           _sessionEnded.add(
             serverText ?? 'Your session has ended. Please sign in again.',
           );
@@ -165,51 +232,33 @@ class ApiClient {
   }
 }
 
-/// Debug-only logger: prints the method type, URL, request and response
+/// Debug-only: prints the type, URL, request and response of every real
+/// call as one block, once the reply has arrived (see [ApiLogger]).
 class _ApiLogInterceptor extends Interceptor {
-  static const _encoder = JsonEncoder.withIndent('  ');
-
-  String _format(Object? body) {
-    if (body == null) return '-';
-    try {
-      return _encoder.convert(body);
-    } catch (_) {
-      return body.toString();
-    }
-  }
-
-  @override
-  void onRequest(RequestOptions options, RequestInterceptorHandler handler) {
-    debugPrint('┌── API REQUEST ─────────────────────────');
-    debugPrint('│ Type    : ${options.method}');
-    debugPrint('│ URL     : ${options.uri}');
-    debugPrint('│ Request : ${_format(options.data)}');
-    debugPrint('└────────────────────────────────────────');
-    handler.next(options);
-  }
-
   @override
   void onResponse(Response response, ResponseInterceptorHandler handler) {
     final req = response.requestOptions;
-    debugPrint('┌── API RESPONSE ────────────────────────');
-    debugPrint('│ Type     : ${req.method}');
-    debugPrint('│ URL      : ${req.uri}');
-    debugPrint('│ Status   : ${response.statusCode}');
-    debugPrint('│ Response : ${_format(response.data)}');
-    debugPrint('└────────────────────────────────────────');
+    ApiLogger.log(
+      method: req.method,
+      url: req.uri.toString(),
+      request: req.data,
+      response: response.data,
+      statusCode: response.statusCode,
+    );
     handler.next(response);
   }
 
   @override
   void onError(DioException err, ErrorInterceptorHandler handler) {
     final req = err.requestOptions;
-    debugPrint('┌── API ERROR ───────────────────────────');
-    debugPrint('│ Type     : ${req.method}');
-    debugPrint('│ URL      : ${req.uri}');
-    debugPrint('│ Status   : ${err.response?.statusCode ?? '-'}');
-    debugPrint('│ Error    : ${err.type.name} ${err.message ?? ''}');
-    debugPrint('│ Response : ${_format(err.response?.data)}');
-    debugPrint('└────────────────────────────────────────');
+    ApiLogger.log(
+      method: req.method,
+      url: req.uri.toString(),
+      request: req.data,
+      response: err.response?.data,
+      statusCode: err.response?.statusCode,
+      error: '${err.type.name} ${err.message ?? ''}'.trim(),
+    );
     handler.next(err);
   }
 }

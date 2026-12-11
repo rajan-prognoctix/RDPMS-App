@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../../core/auth/jurisdiction.dart';
+import '../../../../core/constants/app_constants.dart';
 import '../../../../core/mock/mock_models.dart';
 import '../../../../core/network/search_filter_request.dart';
 import '../../../../core/routes/route_names.dart';
@@ -15,9 +18,12 @@ import '../../../../core/widgets/search_filter.dart';
 import '../../../../core/widgets/search_filter_sheet.dart';
 import '../../../../injection_container.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
+import '../../../connectivity/presentation/bloc/connectivity_context.dart';
+import '../../../connectivity/presentation/widgets/reload_when_online.dart';
 import '../bloc/alert_live_bloc.dart';
 import '../widgets/alert_card.dart';
 import '../widgets/feedback_sheet.dart';
+import '../../../../core/widgets/stale_data_note.dart';
 
 /// Alert Live (Annex E §7.1): only "pending" alerts (D01).
 class AlertLiveTab extends StatelessWidget {
@@ -27,21 +33,30 @@ class AlertLiveTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final start = SearchFilter.start(Jurisdiction.of(context));
     return BlocProvider(
-      create: (_) => sl<AlertLiveBloc>()..add(AlertLiveRequested(SearchFilterRequest.fromFilter(start))),
+      create: (_) =>
+          sl<AlertLiveBloc>()
+            ..add(AlertLiveRequested(SearchFilterRequest.fromFilter(start))),
       child: BlocListener<AlertLiveBloc, AlertLiveState>(
         listenWhen: (prev, curr) =>
             curr.action == AlertLiveAction.acknowledge &&
             prev.actionStatus != curr.actionStatus &&
             (curr.actionStatus.isSuccess || curr.actionStatus.isFailure),
         listener: _showAckResult,
-        child: _AlertLiveView(start: start),
+        child: ReloadWhenOnline(
+          // Back online: reload D01 with the current filter.
+          onReconnect: (context) =>
+              context.read<AlertLiveBloc>().add(const AlertLiveReloaded()),
+          child: _NewAlertsPoller(child: _AlertLiveView(start: start)),
+        ),
       ),
     );
   }
 
   /// Ack result (D03): "{asset number} alert acknowledged" or the error.
   static void _showAckResult(BuildContext context, AlertLiveState state) {
-    final alert = state.live?.alerts.where((a) => a.id == state.actionAlertId).firstOrNull;
+    final alert = state.live?.alerts
+        .where((a) => a.id == state.actionAlertId)
+        .firstOrNull;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -54,6 +69,47 @@ class AlertLiveTab extends StatelessWidget {
         ),
       );
   }
+}
+
+/// While Alert Live is on screen and the app is in front, asks F02 every
+/// [AppConstants.newAlertsPollInterval] for new alerts (§11.3: within
+/// 1 minute). Skipped on another bottom tab or with the app in background.
+class _NewAlertsPoller extends StatefulWidget {
+  final Widget child;
+  const _NewAlertsPoller({required this.child});
+
+  @override
+  State<_NewAlertsPoller> createState() => _NewAlertsPollerState();
+}
+
+class _NewAlertsPollerState extends State<_NewAlertsPoller> {
+  Timer? _timer;
+
+  @override
+  void initState() {
+    super.initState();
+    _timer = Timer.periodic(AppConstants.newAlertsPollInterval, (_) => _tick());
+  }
+
+  void _tick() {
+    if (!mounted) return;
+    final inFront =
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+    // Another bottom tab is shown: its branch has tickers switched off.
+    final onScreen = TickerMode.valuesOf(context).enabled;
+    if (inFront && onScreen) {
+      context.read<AlertLiveBloc>().add(const AlertLiveNewAlertsChecked());
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _AlertLiveView extends StatefulWidget {
@@ -74,7 +130,9 @@ class _AlertLiveViewState extends State<_AlertLiveView> {
 
   void _search(SearchFilter filter) {
     setState(() => _filter = filter);
-    context.read<AlertLiveBloc>().add(AlertLiveRequested(SearchFilterRequest.fromFilter(filter)));
+    context.read<AlertLiveBloc>().add(
+      AlertLiveRequested(SearchFilterRequest.fromFilter(filter)),
+    );
   }
 
   void _ack(RdpmsAlert alert) {
@@ -90,7 +148,8 @@ class _AlertLiveViewState extends State<_AlertLiveView> {
       bloc: bloc,
       status: (s) => s.feedbackStatus,
       error: (s) => s.actionError,
-      onSubmit: (request) => bloc.add(AlertFeedbackSubmitted(alert.id, request)),
+      onSubmit: (request) =>
+          bloc.add(AlertFeedbackSubmitted(alert.id, request)),
     );
   }
 
@@ -105,8 +164,10 @@ class _AlertLiveViewState extends State<_AlertLiveView> {
   Widget build(BuildContext context) {
     final state = context.watch<AlertLiveBloc>().state;
     final live = state.live;
-    final alerts = live?.alerts.map((a) => a.toAlert()).toList() ?? const <RdpmsAlert>[];
+    final alerts =
+        live?.alerts.map((a) => a.toAlert()).toList() ?? const <RdpmsAlert>[];
     final canControl = context.watchRole().canControl;
+    final online = context.watchIsOnline();
 
     return ListView(
       children: [
@@ -121,10 +182,14 @@ class _AlertLiveViewState extends State<_AlertLiveView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (live == null && state.loading) const AppLoader(),
+              if (state.loading) const AppLoader(),
               if (live == null && !state.loading)
                 EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
-              if (live != null) ...[
+              if (!state.loading &&
+                  state.error != null &&
+                  state.loadedAt != null)
+                StaleDataNote(loadedAt: state.loadedAt!),
+              if (!state.loading && live != null) ...[
                 // Counters of the pending alerts (Annex E p.167, design W03):
                 // Predictive · Failure · Total.
                 Row(
@@ -161,6 +226,7 @@ class _AlertLiveViewState extends State<_AlertLiveView> {
                     onAck: () => _ack(a),
                     onFeedback: (f) => _feedback(a, f),
                     showActions: canControl,
+                    actionsEnabled: online,
                   ),
                 ),
               ],

@@ -1,4 +1,5 @@
-import '../../../../core/utils/date_formats.dart';
+ import '../../../../core/utils/date_formats.dart';
+import '../../../../core/utils/json_read.dart';
 import '../../domain/entities/alert_detail.dart';
 import 'alert_model.dart';
 
@@ -25,7 +26,7 @@ class AlertDetailModel extends AlertDetail {
       trace: (json['trace'] as List? ?? [])
           .map((e) => TracePointModel.fromJson(e))
           .toList(),
-      traceLabel: json['traceLabel'],
+      traceLabel: json['traceLabel']?.toString(),
       trail: (json['trail'] as List? ?? [])
           .map((e) => TrailEntryModel.fromJson(e))
           .toList(),
@@ -134,14 +135,18 @@ class AlertParameterModel extends AlertParameter {
 
   factory AlertParameterModel.fromJson(Map<String, dynamic> json) {
     return AlertParameterModel(
-      code: json['code'] ?? '',
-      name: json['name'] ?? '',
-      unit: json['unit'] ?? '',
-      min: json['min'],
-      max: json['max'],
+      code: JsonRead.str(json['code']),
+      name: JsonRead.str(json['name']),
+      unit: JsonRead.str(json['unit']),
+      min: _number(json['min']),
+      max: _number(json['max']),
     );
   }
 }
+
+/// A limit as a number; null for "__", "*" or a missing value.
+num? _number(Object? value) =>
+    value is num ? value : num.tryParse(value?.toString() ?? '');
 
 /// One sample of the current curve: [t] seconds from the start.
 class TracePointModel extends TracePoint {
@@ -149,8 +154,8 @@ class TracePointModel extends TracePoint {
 
   factory TracePointModel.fromJson(Map<String, dynamic> json) {
     return TracePointModel(
-      t: (json['t'] as num? ?? 0).toDouble(),
-      value: (json['value'] as num? ?? 0).toDouble(),
+      t: (_number(json['t']) ?? 0).toDouble(),
+      value: (_number(json['value']) ?? 0).toDouble(),
     );
   }
 }
@@ -162,7 +167,7 @@ class TrailEntryModel extends TrailEntry {
   factory TrailEntryModel.fromJson(Map<String, dynamic> json) {
     return TrailEntryModel(
       at: DateFormats.parseApi(json['at']),
-      text: json['text'] ?? '',
+      text: JsonRead.str(json['text']),
     );
   }
 }

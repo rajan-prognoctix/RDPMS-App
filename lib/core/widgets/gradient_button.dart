@@ -1,22 +1,10 @@
 import 'package:flutter/material.dart';
-
 import '../theme/app_colors.dart';
 
-/// The app's primary action button (Login, Submit, Save, Verify…), filled with
-/// [AppColors.buttonGradient]. Use it for every main action instead of
-/// ElevatedButton / FilledButton so all screens share one design.
-///
-/// Fills the available width in forms and sheets; sizes to its label in a
-/// dialog's action row. Shows a spinner while [loading]; dimmed and inert when
-/// [onPressed] is null.
 class GradientButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
-
-  /// Icon after the label (e.g. an arrow).
   final IconData? icon;
-
-  /// Icon before the label (e.g. a power icon).
   final IconData? leadingIcon;
   final bool loading;
 

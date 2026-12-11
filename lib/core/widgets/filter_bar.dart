@@ -55,7 +55,7 @@ class FilterBar extends StatefulWidget {
   State<FilterBar> createState() => _FilterBarState();
 }
 
-class _FilterBarState extends State<FilterBar> {
+class _FilterBarState extends State<FilterBar> with AutomaticKeepAliveClientMixin {
   Zone? _zone;
   Division? _division;
   Station? _station;
@@ -77,20 +77,36 @@ class _FilterBarState extends State<FilterBar> {
     });
   }
 
+  /// Pages put the bar inside a scrolling list, which disposes children that
+  /// scroll out of view. Keep this one alive: otherwise scrolling back up
+  /// would create it again, reset the selection and call [FilterBar.onSearch]
+  /// (the page's API) again.
+  @override
+  bool get wantKeepAlive => true;
+
   @override
   Widget build(BuildContext context) {
+    super.build(context); // Required by AutomaticKeepAliveClientMixin.
     final j = Jurisdiction.of(context);
     final zones = j.zones;
     final zoneLocked = j.zc != null;
-    final zone = zoneLocked ? zones.firstOrNull : _zone;
+    // The selection is found again by its code, so it stays selected when
+    // the search lists are reloaded (pull to refresh gives new objects).
+    final zone = zoneLocked
+        ? zones.firstOrNull
+        : zones.where((z) => z.zc == _zone?.zc).firstOrNull;
 
     final divisions = j.divisionsIn(zone);
     final divisionLocked = j.dc != null;
-    final division = divisionLocked ? divisions.firstOrNull : _division;
+    final division = divisionLocked
+        ? divisions.firstOrNull
+        : divisions.where((d) => d.dc == _division?.dc).firstOrNull;
 
     final stations = j.stationsIn(division, zone: zone);
     final stationLocked = j.sc != null;
-    final station = stationLocked ? stations.firstOrNull : _station;
+    final station = stationLocked
+        ? stations.firstOrNull
+        : stations.where((s) => s.sc == _station?.sc).firstOrNull;
 
     return Container(
       color: Colors.white,

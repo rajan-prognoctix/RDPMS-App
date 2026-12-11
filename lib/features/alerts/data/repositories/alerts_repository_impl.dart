@@ -8,6 +8,7 @@ import '../../domain/entities/alert_detail.dart';
 import '../../domain/entities/alert_live.dart';
 import '../../domain/entities/alert_requests.dart';
 import '../../domain/entities/alert_summary_row.dart';
+import '../../domain/entities/new_alerts.dart';
 import '../../domain/entities/review_item.dart';
 import '../../domain/repositories/alerts_repository.dart';
 import '../datasources/alerts_remote_datasource.dart';
@@ -51,4 +52,8 @@ class AlertsRepositoryImpl implements AlertsRepository {
   @override
   Future<Either<Failure, void>> giveReview(String id, ReviewRequest request) =>
       apiCall(() => remote.giveReview(id, ReviewRequestModel.fromEntity(request)));
+
+  @override
+  Future<Either<Failure, NewAlerts>> getNewAlerts(DateTime since) =>
+      apiCall(() => remote.getNewAlerts(since));
 }

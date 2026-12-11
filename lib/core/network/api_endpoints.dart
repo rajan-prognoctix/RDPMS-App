@@ -7,8 +7,70 @@
 class ApiEndpoints {
   ApiEndpoints._();
 
-  // TODO: replace with the real RDPMS backend URL (including the `/api` base path).
-  static const String baseUrl = 'https://dummyjson.com';
+  /// RDPMS API Gateway (Swagger: http://20.219.19.202:5001/swagger).
+  static const String baseUrl = 'http://20.219.19.202:5001/api';
+
+  /// Endpoints already matched to the Swagger and called on the real server,
+  /// even while `AppConstants.useMockApi` is true. Add each API here once it
+  /// is updated; the rest still return their mock data.
+  static const Set<String> live = {
+    // A — sign-in and session
+    login, // A01
+    otpRequest, // A02
+    otpVerify, // A03
+    deviceAutoLogin, // A05
+    me, // A09
+    changePassword, // A10
+    setPassword, // A11
+    otpResend, // A12
+    // B — search lists
+    zones, // B01
+    divisions, // B02
+    stations, // B03
+    assetTypes, // B04
+    assets, // B05
+    alertTypes, // B06
+    causes, // B07
+    roomTypes, // B08
+    assetMakes, // B09
+    // C — dashboard
+    dashboardSummary, // C01
+    systemUtilisation, // C02
+    // D — alerts (D02 and D03 are matched in [_livePatterns])
+    alertsLive, // D01
+    alertsHistory, // D05
+    alertsSummary, // D06
+    // F — alert delivery
+    devicePushToken, // F01
+    newAlerts, // F02
+    // G, H — telemetry and health
+    telemetryLive, // G01
+    telemetryHistory, // G02
+    parameters, // G03
+    healthLive, // H01
+    healthPictorial, // H02
+    healthSummary, // H03
+    // I, J, K — equipment room, asset, performance
+    equipmentRoomLive, // I01
+    equipmentRoomHistory, // I02
+    assetDetail, // J01
+    assetUtilization, // J02
+    performance, // K01
+    actualFailures, // K02 (K03 POST uses the same path)
+    // L — admin
+    adminAudit, // L05
+  };
+
+  /// Live endpoints with an id in the path: D02 alert details and D03 Ack.
+  /// The server's alert ids are numbers (Swagger: int64).
+  static final List<RegExp> _livePatterns = [
+    RegExp(r'^/alerts/\d+$'), // D02
+    RegExp(r'^/alerts/\d+/ack$'), // D03
+  ];
+
+  /// True when [path] is in [live] or matches a live pattern.
+  static bool isLive(String path) =>
+      live.contains(path) || _livePatterns.any((p) => p.hasMatch(path));
 
   // ---------------------------------------------------------------------------
   // A — Sign-in, accounts and session
@@ -108,6 +170,7 @@ class ApiEndpoints {
   /// D06 — Alert Summary.
   static const String alertsSummary = '/alerts/summary';
 
+  /// D07 — PT / F alerts in review (query `stage`: AWAITING_VENDOR,
   /// AWAITING_REVIEW, CLOSED).
   static const String alertReviews = '/alerts/reviews';
 
@@ -137,8 +200,8 @@ class ApiEndpoints {
   /// F01 — register phone for push alerts (mobile only).
   static const String devicePushToken = '/devices/push-token';
 
-  /// F02 — new alerts since a time (query `since`).
-  static const String alertsNew = '/alerts/new';
+  /// F02 — new alerts raised after a time (GET, query `since`).
+  static const String newAlerts = '/alerts/new';
 
   /// F03 — notification list (mobile only, query `since`).
   static const String notifications = '/notifications';

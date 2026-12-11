@@ -12,12 +12,17 @@ import '../../../../core/widgets/app_card.dart';
 import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/common_widgets.dart';
 import '../../../../core/widgets/gradient_button.dart';
+import '../../../../core/widgets/stale_data_note.dart';
 import '../../../../core/widgets/status_badge.dart';
 import '../../../../injection_container.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
+import '../../../connectivity/presentation/bloc/connectivity_context.dart';
 import '../../domain/entities/alert_detail.dart';
 import '../bloc/alert_detail_bloc.dart';
 import '../widgets/feedback_sheet.dart';
+import '../../../connectivity/presentation/widgets/reload_when_online.dart';
+import '../../../lookups/domain/entities/lookup_lists.dart';
+import '../../../lookups/presentation/widgets/lookups_gate.dart';
 
 /// Detailed technical information shown when an alert is tapped (Annex D §1,
 /// D02). Layout: design M07 (mobile); fields: W04 (web).
@@ -29,7 +34,17 @@ class AlertDetailPage extends StatelessWidget {
   Widget build(BuildContext context) {
     return BlocProvider(
       create: (_) => sl<AlertDetailBloc>()..add(AlertDetailRequested(alertId)),
-      child: const _AlertDetailView(),
+      child: ReloadWhenOnline(
+        onReconnect: (context) =>
+            context.read<AlertDetailBloc>().add(AlertDetailRequested(alertId)),
+        // The PT feedback drop-down lists the causes (B07). The page can be
+        // opened from a push alert before the Alerts tab loaded them.
+        child: const LookupsGate(
+          kinds: {LookupKind.causes},
+          wait: false,
+          child: _AlertDetailView(),
+        ),
+      ),
     );
   }
 }
@@ -50,13 +65,17 @@ class _AlertDetailView extends StatelessWidget {
           appBar: AppBar(title: const Text('Alert details')),
           body: state.loading
               ? const AppLoader()
-              : EmptyState(state.error ?? 'Alert not found', icon: Icons.error_outline),
+              : EmptyState(
+                  state.error ?? 'Alert not found',
+                  icon: Icons.error_outline,
+                ),
         ),
       );
     }
 
     final a = detail.alert.toAlert();
     final canGiveFeedback = a.feedback == null && canControl;
+    final online = context.watchIsOnline();
 
     return SafeArea(
       top: false,
@@ -65,6 +84,8 @@ class _AlertDetailView extends StatelessWidget {
         body: ListView(
           padding: AppSpacing.screenPadding,
           children: [
+            if (state.error != null && state.loadedAt != null)
+              StaleDataNote(loadedAt: state.loadedAt!),
             _SummaryCard(alert: a, assetTypeName: detail.alert.assetTypeName),
             const SizedBox(height: 10),
             _EscalationCard(alert: a),
@@ -77,17 +98,20 @@ class _AlertDetailView extends StatelessWidget {
         bottomNavigationBar: _BottomActions(
           showFeedback: canGiveFeedback,
           onTelemetry: () => context.go(RouteNames.telemetry),
-          onFeedback: () {
-            final bloc = context.read<AlertDetailBloc>();
-            showFeedbackSheet<AlertDetailBloc, AlertDetailState>(
-              context,
-              a,
-              bloc: bloc,
-              status: (s) => s.feedbackStatus,
-              error: (s) => s.actionError,
-              onSubmit: (request) => bloc.add(AlertDetailFeedbackSubmitted(request)),
-            );
-          },
+          onFeedback: !online
+              ? null
+              : () {
+                  final bloc = context.read<AlertDetailBloc>();
+                  showFeedbackSheet<AlertDetailBloc, AlertDetailState>(
+                    context,
+                    a,
+                    bloc: bloc,
+                    status: (s) => s.feedbackStatus,
+                    error: (s) => s.actionError,
+                    onSubmit: (request) =>
+                        bloc.add(AlertDetailFeedbackSubmitted(request)),
+                  );
+                },
         ),
       ),
     );
@@ -107,29 +131,45 @@ class _SummaryCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final a = alert;
     final rows = <Widget>[
-      _KvRow(label: 'Zone / Division / Station', value: Text('${a.zc} / ${a.dc} / ${a.sc}')),
+      _KvRow(
+        label: 'Zone / Division / Station',
+        value: Text('${a.zc} / ${a.dc} / ${a.sc}'),
+      ),
       _KvRow(
         label: 'Asset',
         value: Text.rich(
-          TextSpan(children: [
-            TextSpan(text: '$assetTypeName · '),
-            TextSpan(text: a.assetNumberCode, style: AppTextStyles.mono),
-          ]),
+          TextSpan(
+            children: [
+              TextSpan(text: '$assetTypeName · '),
+              TextSpan(text: a.assetNumberCode, style: AppTextStyles.mono),
+            ],
+          ),
         ),
       ),
       _KvRow(
         label: 'Incidence',
-        value: Text(DateFormats.dateTime(a.incidence), style: AppTextStyles.mono),
+        value: Text(
+          DateFormats.dateTime(a.incidence),
+          style: AppTextStyles.mono,
+        ),
       ),
       _KvRow(
         label: 'Cause',
         value: Column(
           crossAxisAlignment: CrossAxisAlignment.end,
           children: [
-            Text(a.causeCode, style: AppTextStyles.mono, textAlign: TextAlign.end),
+            Text(
+              a.causeCode,
+              style: AppTextStyles.mono,
+              textAlign: TextAlign.end,
+            ),
             if (a.causeDetail.isNotEmpty) ...[
               const SizedBox(height: 2),
-              Text(a.causeDetail, style: AppTextStyles.caption, textAlign: TextAlign.end),
+              Text(
+                a.causeDetail,
+                style: AppTextStyles.caption,
+                textAlign: TextAlign.end,
+              ),
             ],
           ],
         ),
@@ -137,13 +177,18 @@ class _SummaryCard extends StatelessWidget {
       _KvRow(
         label: 'Rectification',
         value: Text(
-          a.rectification == null ? '---' : DateFormats.dateTime(a.rectification!),
+          a.rectification == null
+              ? '---'
+              : DateFormats.dateTime(a.rectification!),
           style: AppTextStyles.mono,
         ),
       ),
       _KvRow(
         label: 'Duration',
-        value: Text(DateFormats.duration(a.duration), style: AppTextStyles.mono),
+        value: Text(
+          DateFormats.duration(a.duration),
+          style: AppTextStyles.mono,
+        ),
       ),
       _KvRow(
         label: 'Escalated to',
@@ -152,7 +197,9 @@ class _SummaryCard extends StatelessWidget {
           textAlign: TextAlign.end,
           style: TextStyle(
             fontWeight: FontWeight.w600,
-            color: a.isEscalated ? AppColors.predictiveText : AppColors.textMuted,
+            color: a.isEscalated
+                ? AppColors.predictiveText
+                : AppColors.textMuted,
           ),
         ),
       ),
@@ -162,7 +209,9 @@ class _SummaryCard extends StatelessWidget {
           a.status.code,
           style: TextStyle(
             fontWeight: FontWeight.w600,
-            color: a.status == AlertStatus.cleared ? AppColors.healthy : AppColors.failure,
+            color: a.status == AlertStatus.cleared
+                ? AppColors.healthy
+                : AppColors.failure,
           ),
         ),
         last: true,
@@ -188,7 +237,9 @@ class _SummaryCard extends StatelessWidget {
                       TextSpan(text: '${a.sc} · '),
                       TextSpan(
                         text: a.assetNumberCode,
-                        style: AppTextStyles.mono.copyWith(fontWeight: FontWeight.w700),
+                        style: AppTextStyles.mono.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
                     ],
                   ),
@@ -216,7 +267,9 @@ class _KvRow extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(vertical: 7),
       decoration: BoxDecoration(
-        border: last ? null : const Border(bottom: BorderSide(color: AppColors.neutralSoft)),
+        border: last
+            ? null
+            : const Border(bottom: BorderSide(color: AppColors.neutralSoft)),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -257,17 +310,26 @@ class _TechnicalCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('Technical information at the time of alert', style: AppTextStyles.cardTitle),
+          const Text(
+            'Technical information at the time of alert',
+            style: AppTextStyles.cardTitle,
+          ),
           // Current curve of the operation (point machines only).
           if (trace.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(detail.traceLabel ?? 'Current during operation', style: AppTextStyles.caption),
+            Text(
+              detail.traceLabel ?? 'Current during operation',
+              style: AppTextStyles.caption,
+            ),
             const SizedBox(height: 6),
             _CurrentChart(values: [for (final p in trace) p.value]),
           ],
           const SizedBox(height: 10),
           if (params.isEmpty)
-            const Text('No parameters recorded for this asset.', style: AppTextStyles.caption)
+            const Text(
+              'No parameters recorded for this asset.',
+              style: AppTextStyles.caption,
+            )
           else
             LayoutBuilder(
               builder: (context, c) {
@@ -278,7 +340,10 @@ class _TechnicalCard extends StatelessWidget {
                   runSpacing: gap,
                   children: [
                     for (final p in params)
-                      SizedBox(width: w, child: _ParamTile(p: p, value: detail.snapshot[p.code])),
+                      SizedBox(
+                        width: w,
+                        child: _ParamTile(p: p, value: detail.snapshot[p.code]),
+                      ),
                   ],
                 );
               },
@@ -314,7 +379,9 @@ class _CurrentChart extends StatelessWidget {
                   decoration: BoxDecoration(
                     // D02 sends no current limit, so bars are not marked red.
                     color: AppColors.primary,
-                    borderRadius: const BorderRadius.vertical(top: Radius.circular(2)),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(2),
+                    ),
                   ),
                 ),
               ),
@@ -337,7 +404,9 @@ class _ParamTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final v = value;
-    final valueColor = v != null && p.isOutOfLimit(v) ? AppColors.failure : AppColors.textMain;
+    final valueColor = v != null && p.isOutOfLimit(v)
+        ? AppColors.failure
+        : AppColors.textMain;
     final text = v == null ? '--' : '$v';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -348,7 +417,12 @@ class _ParamTile extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(p.name, style: AppTextStyles.caption, maxLines: 2, overflow: TextOverflow.ellipsis),
+          Text(
+            p.name,
+            style: AppTextStyles.caption,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
           const SizedBox(height: 2),
           Text(
             p.unit.isEmpty ? text : '$text ${p.unit}',
@@ -360,7 +434,10 @@ class _ParamTile extends StatelessWidget {
           ),
           Text(
             p.code,
-            style: AppTextStyles.mono.copyWith(fontSize: 11, color: AppColors.textMuted),
+            style: AppTextStyles.mono.copyWith(
+              fontSize: 11,
+              color: AppColors.textMuted,
+            ),
           ),
         ],
       ),
@@ -400,7 +477,9 @@ class _EscalationCard extends StatelessWidget {
               ),
               StatusBadge(
                 text: a.isEscalated ? 'Escalated' : 'Not escalated',
-                color: a.isEscalated ? AppColors.predictive : AppColors.textMuted,
+                color: a.isEscalated
+                    ? AppColors.predictive
+                    : AppColors.textMuted,
               ),
             ],
           ),
@@ -434,16 +513,27 @@ class _EscalationCard extends StatelessWidget {
     );
   }
 
-  Widget _status(String level, DateTime? sentAt, AlertEscalation? next, bool stopped) {
+  Widget _status(
+    String level,
+    DateTime? sentAt,
+    AlertEscalation? next,
+    bool stopped,
+  ) {
     if (sentAt != null) {
       return Text.rich(
         TextSpan(
           children: [
             const TextSpan(
               text: 'Sent  ',
-              style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.predictiveText),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.predictiveText,
+              ),
             ),
-            TextSpan(text: DateFormats.dateTime(sentAt), style: AppTextStyles.mono),
+            TextSpan(
+              text: DateFormats.dateTime(sentAt),
+              style: AppTextStyles.mono,
+            ),
           ],
         ),
       );
@@ -454,9 +544,15 @@ class _EscalationCard extends StatelessWidget {
           children: [
             const TextSpan(
               text: 'Due  ',
-              style: TextStyle(fontWeight: FontWeight.w700, color: AppColors.textMuted),
+              style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: AppColors.textMuted,
+              ),
             ),
-            TextSpan(text: DateFormats.dateTime(next.sentAt), style: AppTextStyles.mono),
+            TextSpan(
+              text: DateFormats.dateTime(next.sentAt),
+              style: AppTextStyles.mono,
+            ),
           ],
         ),
       );
@@ -483,7 +579,9 @@ class _TrailCard extends StatelessWidget {
       for (var i = 0; i < trail.length; i++)
         _TrailStep(
           color: i == 0 ? alertTypeColor(a.type) : AppColors.primary,
-          title: trail[i].at == null ? trail[i].text : DateFormats.dateTime(trail[i].at!),
+          title: trail[i].at == null
+              ? trail[i].text
+              : DateFormats.dateTime(trail[i].at!),
           subtitle: trail[i].at == null ? null : trail[i].text,
         ),
       if (a.feedback == null)
@@ -558,7 +656,9 @@ class _TrailStep extends StatelessWidget {
 class _BottomActions extends StatelessWidget {
   final bool showFeedback;
   final VoidCallback onTelemetry;
-  final VoidCallback onFeedback;
+
+  /// Null while offline: the button is shown disabled.
+  final VoidCallback? onFeedback;
   const _BottomActions({
     required this.showFeedback,
     required this.onTelemetry,
@@ -589,15 +689,25 @@ class _BottomActions extends StatelessWidget {
                   foregroundColor: AppColors.textMain,
                   backgroundColor: Colors.white,
                   side: const BorderSide(color: AppColors.chipBorder),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                 ),
-                child: const Text('Live telemetry', style: TextStyle(fontSize: 15)),
+                child: const Text(
+                  'Live telemetry',
+                  style: TextStyle(fontSize: 15),
+                ),
               ),
             ),
           ),
           if (showFeedback) ...[
             const SizedBox(width: 10),
-            Expanded(child: GradientButton(label: 'Give feedback', onPressed: onFeedback)),
+            Expanded(
+              child: GradientButton(
+                label: 'Give feedback',
+                onPressed: onFeedback,
+              ),
+            ),
           ],
         ],
       ),

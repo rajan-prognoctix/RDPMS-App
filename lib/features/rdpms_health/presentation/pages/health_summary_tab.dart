@@ -71,10 +71,10 @@ class _HealthSummaryViewState extends State<_HealthSummaryView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const SectionTitle('Availability', trailing: DownloadButton()),
-              if (rows == null && state.loading) const AppLoader(),
+              if (state.loading) const AppLoader(),
               if (rows == null && !state.loading)
                 EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
-              if (rows != null)
+              if (!state.loading && rows != null)
                 AppDataTable(
                   columns: const ['Station', 'Asset Type', 'Sensors', '% Avail.', 'IoTs', '% Avail.', 'Network', '% Avail.', 'Stn GW', '% Avail.'],
                   rows: rows

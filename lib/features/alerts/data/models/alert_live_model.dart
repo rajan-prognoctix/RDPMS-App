@@ -1,4 +1,5 @@
-import '../../domain/entities/alert_live.dart';
+import '../../../../core/utils/json_read.dart';
+ import '../../domain/entities/alert_live.dart';
 import 'alert_model.dart';
 
 /// D01 — Alert Live with counts (POST /alerts/live).
@@ -7,10 +8,13 @@ class AlertLiveModel extends AlertLive {
 
   factory AlertLiveModel.fromJson(Map<String, dynamic> json) {
     return AlertLiveModel(
-      counts: AlertCountsModel.fromJson(json['counts'] ?? {}),
-      alerts: (json['alerts'] as List? ?? [])
-          .map((e) => AlertModel.fromJson(e))
-          .toList(),
+      counts: AlertCountsModel.fromJson(
+        json['counts'] is Map<String, dynamic> ? json['counts'] : const {},
+      ),
+      alerts: [
+        for (final e in json['alerts'] as List? ?? const [])
+          if (e is Map<String, dynamic>) AlertModel.fromJson(e),
+      ],
     );
   }
 
@@ -39,9 +43,9 @@ class AlertCountsModel extends AlertCounts {
 
   factory AlertCountsModel.fromJson(Map<String, dynamic> json) {
     return AlertCountsModel(
-      predictive: json['predictive'] ?? 0,
-      failure: json['failure'] ?? 0,
-      total: json['total'] ?? 0,
+      predictive: JsonRead.integer(json['predictive']),
+      failure: JsonRead.integer(json['failure']),
+      total: JsonRead.integer(json['total']),
     );
   }
 }

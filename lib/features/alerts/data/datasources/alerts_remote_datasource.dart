@@ -8,10 +8,11 @@ import '../models/alert_live_model.dart';
 import '../models/alert_model.dart';
 import '../models/alert_request_models.dart';
 import '../models/alert_summary_row_model.dart';
+import '../models/new_alerts_model.dart';
 import '../../domain/entities/review_item.dart';
 import '../models/review_item_model.dart';
 
-/// D01–D09: alerts, feedback and PT / F review.
+/// D01–D09: alerts, feedback and PT / F review; F02 new alerts.
 abstract class AlertsRemoteDataSource {
   Future<AlertLiveModel> getLiveAlerts(SearchFilterRequest request);
   Future<AlertDetailModel> getAlertDetail(String id);
@@ -22,6 +23,9 @@ abstract class AlertsRemoteDataSource {
   Future<List<ReviewItemModel>> getReviews(String stage);
   Future<void> giveVendorRemark(String id, VendorRemarkRequestModel request);
   Future<void> giveReview(String id, ReviewRequestModel request);
+
+  /// F02 — alerts raised after [since].
+  Future<NewAlertsModel> getNewAlerts(DateTime since);
 }
 
 class AlertsRemoteDataSourceImpl implements AlertsRemoteDataSource {
@@ -41,9 +45,23 @@ class AlertsRemoteDataSourceImpl implements AlertsRemoteDataSource {
   Future<AlertDetailModel> getAlertDetail(String id) => callApi(
         api: () async {
           final data = await client.get(ApiEndpoints.alertDetail(id));
-          return AlertDetailModel.fromJson(data);
+          // The reply's `id` is a display id (e.g. "AL-20261210-000188");
+          // Ack and feedback need the list id the page was opened with.
+          return AlertDetailModel.fromJson({...data, 'id': id});
         },
         mock: () => AlertDetailModel.mock(id),
+      );
+
+  @override
+  Future<NewAlertsModel> getNewAlerts(DateTime since) => callApi(
+        api: () async {
+          final data = await client.get(
+            ApiEndpoints.newAlerts,
+            query: {'since': DateFormats.api(since)},
+          );
+          return NewAlertsModel.fromJson(data);
+        },
+        mock: () => NewAlertsModel.mock(since),
       );
 
   @override

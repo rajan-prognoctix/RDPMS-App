@@ -18,7 +18,11 @@ class DivisionLookup extends Equatable {
   final String code;
   final String name;
   final String zoneCode;
-  const DivisionLookup({required this.code, required this.name, required this.zoneCode});
+  const DivisionLookup({
+    required this.code,
+    required this.name,
+    required this.zoneCode,
+  });
 
   @override
   List<Object?> get props => [code, name, zoneCode];
@@ -29,10 +33,20 @@ class StationLookup extends Equatable {
   final String code;
   final String name;
   final String divisionCode;
-  const StationLookup({required this.code, required this.name, required this.divisionCode});
+
+  /// Zone of the station (B03 `zoneCode`); division codes repeat across
+  /// zones (e.g. NGP in CR and SECR), so both are needed. Empty = not sent.
+  final String zoneCode;
+
+  const StationLookup({
+    required this.code,
+    required this.name,
+    required this.divisionCode,
+    this.zoneCode = '',
+  });
 
   @override
-  List<Object?> get props => [code, name, divisionCode];
+  List<Object?> get props => [code, name, divisionCode, zoneCode];
 }
 
 /// B04 — an asset type (Annex A asset_type_code), e.g. EOP "Point Machine".
@@ -76,7 +90,11 @@ class CauseLookup extends Equatable {
   final String code;
   final String detail;
   final String assetTypeCode;
-  const CauseLookup({required this.code, required this.detail, required this.assetTypeCode});
+  const CauseLookup({
+    required this.code,
+    required this.detail,
+    required this.assetTypeCode,
+  });
 
   @override
   List<Object?> get props => [code, detail, assetTypeCode];
@@ -102,7 +120,24 @@ class AssetMakeLookup extends Equatable {
   List<Object?> get props => [assetTypeCode, make];
 }
 
-/// All search lists together, loaded once after sign-in.
+/// One search list (B01–B09). Each screen loads only the lists its filters
+/// use, when it opens (`LookupsGate`).
+enum LookupKind {
+  zones, // B01
+  divisions, // B02
+  stations, // B03
+  assetTypes, // B04
+  assets, // B05
+  alertTypes, // B06
+  causes, // B07
+  roomTypes, // B08
+  assetMakes; // B09
+
+  /// Zone ▸ Division ▸ Station: every filter bar needs these three.
+  static const places = {zones, divisions, stations};
+}
+
+/// The search lists loaded so far.
 class LookupLists extends Equatable {
   final List<ZoneLookup> zones;
   final List<DivisionLookup> divisions;
@@ -114,19 +149,52 @@ class LookupLists extends Equatable {
   final List<RoomTypeLookup> roomTypes;
   final List<AssetMakeLookup> assetMakes;
 
+  /// A list that was not loaded is empty.
   const LookupLists({
-    required this.zones,
-    required this.divisions,
-    required this.stations,
-    required this.assetTypes,
-    required this.assets,
-    required this.alertTypes,
-    required this.causes,
-    required this.roomTypes,
-    required this.assetMakes,
+    this.zones = const [],
+    this.divisions = const [],
+    this.stations = const [],
+    this.assetTypes = const [],
+    this.assets = const [],
+    this.alertTypes = const [],
+    this.causes = const [],
+    this.roomTypes = const [],
+    this.assetMakes = const [],
   });
 
+  /// These lists with the [kinds] lists taken from [other] (a new load).
+  LookupLists merge(LookupLists other, Set<LookupKind> kinds) => LookupLists(
+    zones: kinds.contains(LookupKind.zones) ? other.zones : zones,
+    divisions: kinds.contains(LookupKind.divisions)
+        ? other.divisions
+        : divisions,
+    stations: kinds.contains(LookupKind.stations) ? other.stations : stations,
+    assetTypes: kinds.contains(LookupKind.assetTypes)
+        ? other.assetTypes
+        : assetTypes,
+    assets: kinds.contains(LookupKind.assets) ? other.assets : assets,
+    alertTypes: kinds.contains(LookupKind.alertTypes)
+        ? other.alertTypes
+        : alertTypes,
+    causes: kinds.contains(LookupKind.causes) ? other.causes : causes,
+    roomTypes: kinds.contains(LookupKind.roomTypes)
+        ? other.roomTypes
+        : roomTypes,
+    assetMakes: kinds.contains(LookupKind.assetMakes)
+        ? other.assetMakes
+        : assetMakes,
+  );
+
   @override
-  List<Object?> get props =>
-      [zones, divisions, stations, assetTypes, assets, alertTypes, causes, roomTypes, assetMakes];
+  List<Object?> get props => [
+    zones,
+    divisions,
+    stations,
+    assetTypes,
+    assets,
+    alertTypes,
+    causes,
+    roomTypes,
+    assetMakes,
+  ];
 }

@@ -101,10 +101,10 @@ class _AlertSummaryViewState extends State<_AlertSummaryView> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              if (rows == null && state.loading) const AppLoader(),
+              if (state.loading) const AppLoader(),
               if (rows == null && !state.loading)
                 EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
-              if (rows != null) ..._results(rows),
+              if (!state.loading && rows != null) ..._results(rows),
             ],
           ),
         ),

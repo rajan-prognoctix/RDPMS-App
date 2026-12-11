@@ -25,6 +25,7 @@ import '../../features/dashboard/presentation/pages/dashboard_page.dart';
 import '../../features/equipment_room/presentation/pages/equipment_room_page.dart';
 import '../../features/notifications/presentation/pages/notifications_page.dart';
 import '../../features/performance/presentation/pages/performance_page.dart';
+import '../../features/profile/presentation/pages/help_page.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
 import '../../features/rdpms_health/presentation/pages/health_page.dart';
 import '../../features/splash/presentation/pages/splash_page.dart';
@@ -118,6 +119,7 @@ final appRouter = GoRouter(
     GoRoute(path: RouteNames.profile, parentNavigatorKey: _rootKey, builder: (_, _) => const ProfilePage()),
     GoRoute(path: RouteNames.editProfile, parentNavigatorKey: _rootKey, builder: (_, _) => const EditProfilePage()),
     GoRoute(path: RouteNames.notifications, parentNavigatorKey: _rootKey, builder: (_, _) => const NotificationsPage()),
+    GoRoute(path: RouteNames.help, parentNavigatorKey: _rootKey, builder: (_, _) => const HelpPage()),
     GoRoute(
       path: RouteNames.changePassword,
       parentNavigatorKey: _rootKey,

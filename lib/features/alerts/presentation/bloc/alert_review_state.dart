@@ -11,6 +11,9 @@ final class AlertReviewState extends Equatable {
   final Map<String, List<ReviewItem>> byStage;
   final String? error;
 
+  /// When [byStage] was loaded; shown when a refresh fails.
+  final DateTime? loadedAt;
+
   /// Last command (vendor remark / final feedback), its alert and result.
   final AlertReviewAction? action;
   final String? actionAlertId;
@@ -21,6 +24,7 @@ final class AlertReviewState extends Equatable {
     this.status = BlocStatus.initial,
     this.byStage = const {},
     this.error,
+    this.loadedAt,
     this.action,
     this.actionAlertId,
     this.actionStatus = BlocStatus.initial,
@@ -41,22 +45,31 @@ final class AlertReviewState extends Equatable {
     BlocStatus? status,
     Map<String, List<ReviewItem>>? byStage,
     String? Function()? error,
+    DateTime? Function()? loadedAt,
     AlertReviewAction? Function()? action,
     String? Function()? actionAlertId,
     BlocStatus? actionStatus,
     String? Function()? actionError,
-  }) =>
-      AlertReviewState(
-        status: status ?? this.status,
-        byStage: byStage ?? this.byStage,
-        error: error != null ? error() : this.error,
-        action: action != null ? action() : this.action,
-        actionAlertId: actionAlertId != null ? actionAlertId() : this.actionAlertId,
-        actionStatus: actionStatus ?? this.actionStatus,
-        actionError: actionError != null ? actionError() : this.actionError,
-      );
+  }) => AlertReviewState(
+    status: status ?? this.status,
+    byStage: byStage ?? this.byStage,
+    error: error != null ? error() : this.error,
+    loadedAt: loadedAt != null ? loadedAt() : this.loadedAt,
+    action: action != null ? action() : this.action,
+    actionAlertId: actionAlertId != null ? actionAlertId() : this.actionAlertId,
+    actionStatus: actionStatus ?? this.actionStatus,
+    actionError: actionError != null ? actionError() : this.actionError,
+  );
 
   @override
-  List<Object?> get props =>
-      [status, byStage, error, action, actionAlertId, actionStatus, actionError];
+  List<Object?> get props => [
+    status,
+    byStage,
+    error,
+    loadedAt,
+    action,
+    actionAlertId,
+    actionStatus,
+    actionError,
+  ];
 }

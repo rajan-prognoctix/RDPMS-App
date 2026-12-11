@@ -13,6 +13,8 @@ import '../../../../core/widgets/filter_bar.dart';
 import '../../../../core/widgets/status_badge.dart';
 import '../../../../injection_container.dart';
 import '../bloc/asset_detail_bloc.dart';
+import '../../../lookups/domain/entities/lookup_lists.dart';
+import '../../../lookups/presentation/widgets/lookups_gate.dart';
 
 /// Asset Detail (Annex E §11.1): count of assets per type & make as on today (J01).
 class AssetDetailPage extends StatelessWidget {
@@ -46,12 +48,16 @@ class _AssetDetailViewState extends State<_AssetDetailView> {
       _appliedType = _type;
     });
     final place = SearchFilterRequest.fromLocation(location);
-    context.read<AssetDetailBloc>().add(AssetDetailRequested(SearchFilterRequest(
+    context.read<AssetDetailBloc>().add(
+      AssetDetailRequested(
+        SearchFilterRequest(
           zone: place.zone,
           division: place.division,
           station: place.station,
           assetType: [?_type],
-        )));
+        ),
+      ),
+    );
   }
 
   @override
@@ -69,78 +75,90 @@ class _AssetDetailViewState extends State<_AssetDetailView> {
       top: false,
       child: Scaffold(
         appBar: AppBar(title: const Text('Asset Detail')),
-        body: ListView(
-          children: [
-            FilterBar(
-              extraFilters: [
-                AppDropdown<String>(
-                  label: 'Asset Type',
-                  value: _type,
-                  items: Lookups.assetTypeNames.keys.toList(),
-                  itemLabel: Lookups.assetTypeName,
-                  onChanged: (v) => setState(() => _type = v),
-                ),
-              ],
-              onSearch: _search,
-            ),
-            Padding(
-              padding: AppSpacing.screenPadding,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SectionTitle(
-                    'As on ${DateFormats.date(DateTime.now())}',
-                    trailing: const DownloadButton(),
+        body: LookupsGate(
+          kinds: const {
+            ...LookupKind.places,
+            LookupKind.assetTypes,
+            LookupKind.assets,
+          },
+          child: ListView(
+            children: [
+              FilterBar(
+                extraFilters: [
+                  AppDropdown<String>(
+                    label: 'Asset Type',
+                    value: _type,
+                    items: Lookups.assetTypeNames.keys.toList(),
+                    itemLabel: Lookups.assetTypeName,
+                    onChanged: (v) => setState(() => _type = v),
                   ),
-                  if (rows == null && state.loading) const AppLoader(),
-                  if (rows == null && !state.loading)
-                    EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
-                  if (rows != null)
-                    AppDataTable(
-                      columns: const [
-                        'Zone',
-                        'Division',
-                        'Station',
-                        'Asset Type',
-                        'Asset make',
-                        'Count',
-                      ],
-                      rows: rows
-                          .map((r) => <Object>[
+                ],
+                onSearch: _search,
+              ),
+              Padding(
+                padding: AppSpacing.screenPadding,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    SectionTitle(
+                      'As on ${DateFormats.date(DateTime.now())}',
+                      trailing: const DownloadButton(),
+                    ),
+                    if (state.loading) const AppLoader(),
+                    if (rows == null && !state.loading)
+                      EmptyState(
+                        state.error ?? 'No data',
+                        icon: Icons.error_outline,
+                      ),
+                    if (!state.loading && rows != null)
+                      AppDataTable(
+                        columns: const [
+                          'Zone',
+                          'Division',
+                          'Station',
+                          'Asset Type',
+                          'Asset make',
+                          'Count',
+                        ],
+                        rows: rows
+                            .map(
+                              (r) => <Object>[
                                 r.zone,
                                 r.division,
                                 r.station,
                                 r.assetTypeName,
                                 r.make,
                                 r.count,
-                              ])
-                          .toList(),
-                    ),
-                  const SectionTitle('Assets'),
-                  ...assets.map(
-                    (a) => Card(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      child: ListTile(
-                        title: Text(
-                          '${a.sc} · ${a.assetNumberCode}',
-                          style: const TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        subtitle: Text(
-                          '${Lookups.assetTypeName(a.assetTypeCode)} (${a.assetTypeCode})\n'
-                          'SMMS: ${a.smmsAssetCode} · Make: ${a.make}',
-                        ),
-                        isThreeLine: true,
-                        trailing: StatusBadge(
-                          text: statusLabel(a.status),
-                          color: statusColor(a.status),
+                              ],
+                            )
+                            .toList(),
+                      ),
+                    const SectionTitle('Assets'),
+                    ...assets.map(
+                      (a) => Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          title: Text(
+                            '${a.sc} · ${a.assetNumberCode}',
+                            style: const TextStyle(fontWeight: FontWeight.w600),
+                          ),
+                          subtitle: Text(
+                            '${Lookups.assetTypeName(a.assetTypeCode)} (${a.assetTypeCode})\n'
+                            'SMMS: ${a.smmsAssetCode} · Make: ${a.make}',
+                          ),
+                          isThreeLine: true,
+                          trailing: StatusBadge(
+                            text: statusLabel(a.status),
+                            color: statusColor(a.status),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

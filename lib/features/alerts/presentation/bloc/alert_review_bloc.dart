@@ -38,8 +38,7 @@ class AlertReviewBloc extends Bloc<AlertReviewEvent, AlertReviewState> {
   Future<void> _onRequested(
     AlertReviewsRequested event,
     Emitter<AlertReviewState> emit,
-  ) =>
-      _load(emit);
+  ) => _load(emit);
 
   /// D08. The vendor has no app role, so no screen sends this yet; it is
   /// wired so the API is reachable when a vendor screen is added.
@@ -66,20 +65,35 @@ class AlertReviewBloc extends Bloc<AlertReviewEvent, AlertReviewState> {
     );
   }
 
-  Future<void> _load(Emitter<AlertReviewState> emit) async {
-    // Keep the previous lists on screen while they reload.
-    emit(state.copyWith(status: BlocStatus.loading, error: () => null));
+  /// [showLoader] false: reload in the background after an action, without
+  /// replacing the lists by the loader.
+  Future<void> _load(
+    Emitter<AlertReviewState> emit, {
+    bool showLoader = true,
+  }) async {
+    if (showLoader) {
+      emit(state.copyWith(status: BlocStatus.loading, error: () => null));
+    }
     final byStage = <String, List<ReviewItem>>{};
     String? error;
     for (final stage in _stages) {
       final result = await getReviews(stage);
-      result.match((f) => error ??= f.message, (items) => byStage[stage] = items);
+      result.match(
+        (f) => error ??= f.message,
+        (items) => byStage[stage] = items,
+      );
     }
-    emit(state.copyWith(
-      status: error == null ? BlocStatus.success : BlocStatus.failure,
-      byStage: byStage,
-      error: () => error,
-    ));
+    // On failure keep the lists already on screen (e.g. offline); the page
+    // shows "Could not refresh" with [AlertReviewState.loadedAt].
+    final keep = error != null && state.loadedAt != null;
+    emit(
+      state.copyWith(
+        status: error == null ? BlocStatus.success : BlocStatus.failure,
+        byStage: keep ? null : byStage,
+        error: () => error,
+        loadedAt: keep ? null : () => error == null ? DateTime.now() : null,
+      ),
+    );
   }
 
   void _startAction(
@@ -87,12 +101,14 @@ class AlertReviewBloc extends Bloc<AlertReviewEvent, AlertReviewState> {
     String alertId,
     Emitter<AlertReviewState> emit,
   ) {
-    emit(state.copyWith(
-      action: () => action,
-      actionAlertId: () => alertId,
-      actionStatus: BlocStatus.loading,
-      actionError: () => null,
-    ));
+    emit(
+      state.copyWith(
+        action: () => action,
+        actionAlertId: () => alertId,
+        actionStatus: BlocStatus.loading,
+        actionError: () => null,
+      ),
+    );
   }
 
   /// On success the stages are reloaded, as the alert moves on.
@@ -101,10 +117,12 @@ class AlertReviewBloc extends Bloc<AlertReviewEvent, AlertReviewState> {
     Emitter<AlertReviewState> emit,
   ) async {
     final error = result.getLeft().toNullable()?.message;
-    emit(state.copyWith(
-      actionStatus: error == null ? BlocStatus.success : BlocStatus.failure,
-      actionError: () => error,
-    ));
-    if (error == null) await _load(emit);
+    emit(
+      state.copyWith(
+        actionStatus: error == null ? BlocStatus.success : BlocStatus.failure,
+        actionError: () => error,
+      ),
+    );
+    if (error == null) await _load(emit, showLoader: false);
   }
 }

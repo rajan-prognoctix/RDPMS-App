@@ -44,8 +44,15 @@ class AssetGroupCard extends StatelessWidget {
     );
 
     // The name always takes two lines of space, so every card has the same height.
-    const titleStyle = TextStyle(fontWeight: FontWeight.w600, fontSize: 14, height: 1.3);
-    final titleHeight = MediaQuery.textScalerOf(context).scale(titleStyle.fontSize!) * titleStyle.height! * 2;
+    const titleStyle = TextStyle(
+      fontWeight: FontWeight.w600,
+      fontSize: 14,
+      height: 1.3,
+    );
+    final titleHeight =
+        MediaQuery.textScalerOf(context).scale(titleStyle.fontSize!) *
+        titleStyle.height! *
+        2;
 
     return Card(
       child: Padding(
@@ -67,9 +74,18 @@ class AssetGroupCard extends StatelessWidget {
               borderRadius: BorderRadius.circular(5),
               child: Row(
                 children: [
-                  Expanded(flex: group.healthy, child: Container(height: 4, color: AppColors.healthy)),
-                  Expanded(flex: group.predictive, child: Container(height: 4, color: AppColors.predictive)),
-                  Expanded(flex: group.failure, child: Container(height: 4, color: AppColors.failure)),
+                  Expanded(
+                    flex: group.healthy,
+                    child: Container(height: 4, color: AppColors.healthy),
+                  ),
+                  Expanded(
+                    flex: group.predictive,
+                    child: Container(height: 4, color: AppColors.predictive),
+                  ),
+                  Expanded(
+                    flex: group.failure,
+                    child: Container(height: 4, color: AppColors.failure),
+                  ),
                 ],
               ),
             ),

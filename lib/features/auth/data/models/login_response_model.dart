@@ -1,13 +1,6 @@
 import '../../../../core/error/exceptions.dart';
 import 'user_data.dart';
 
-/// Reply of A01 sign in, A03 verify OTP and A05 auto sign-in. Which fields
-/// are set depends on the case:
-/// - known phone / OTP accepted: [session] (+ [deviceKey] after an OTP)
-/// - new phone: [otpRequired], [otpReference], [sentTo]
-/// - first sign-in: [mustChangePassword], [resetToken]
-/// - forgot password OTP accepted: [resetToken]
-/// - forgot user ID OTP accepted: [userIdSentTo]
 class LoginResponseModel {
   final SessionModel? session;
   final bool otpRequired;
@@ -30,11 +23,12 @@ class LoginResponseModel {
   });
 
   factory LoginResponseModel.fromJson(Map<String, dynamic> json) {
+    // Current gateway reply says `requiresOtp`; the API document says
+    // `otpRequired`.
+    final otpRequired = (json['otpRequired'] ?? json['requiresOtp']) == true;
     return LoginResponseModel(
-      session: json['session'] != null
-          ? SessionModel.fromJson(json['session'])
-          : null,
-      otpRequired: json['otpRequired'] ?? false,
+      session: otpRequired ? null : _sessionFrom(json),
+      otpRequired: otpRequired,
       otpReference: json['otpReference'],
       sentTo: json['sentTo'],
       mustChangePassword: json['mustChangePassword'] ?? false,
@@ -44,18 +38,25 @@ class LoginResponseModel {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Mock data (backend not deployed). Password for all users: Test@123,
-  // OTP: 123456.
-  //
-  // | User ID  | Role     | Sees |
-  // |----------|----------|------|
-  // | HQ001    | HQ       | monitor, reports, Admin (zone users) — no control |
-  // | DIV001   | DIVISION | monitor, reports, Admin (division users) — no control |
-  // | EMP001   | STATION  | monitor, reports, Ack / feedback / maintenance mode |
-  // | SSE001   | STATION  | as EMP001 + PT / F review (designation SSE/Sig) |
-  // | GUEST001 | GUEST    | live monitoring only |
-  // ---------------------------------------------------------------------------
+  /// Session from either reply shape:
+  /// - API document: `{ "session": { "token": "...", "user": { ... } } }`
+  /// - current gateway (temporary): `token`, `userId` (number), `role` and
+  ///   `displayName` at the top level.
+  static SessionModel? _sessionFrom(Map<String, dynamic> json) {
+    final session = json['session'];
+    if (session is Map<String, dynamic>) return SessionModel.fromJson(session);
+
+    final token = json['token'];
+    if (token is! String || token.isEmpty) return null;
+    return SessionModel(
+      token: token,
+      user: UserData.fromJson({
+        'userId': json['userId']?.toString(),
+        'name': json['displayName'],
+        'role': json['role'],
+      }),
+    );
+  }
 
   static const mockPassword = 'Test@123';
   static const mockOtp = '123456';
@@ -147,31 +148,8 @@ class LoginResponseModel {
     'user': user,
   };
 
-  /// Mock A01: wrong pair → 401; known phone → session; new phone → OTP.
-  factory LoginResponseModel.mockLogin({
-    required String userId,
-    required String password,
-    String? deviceKey,
-  }) {
-    final user = mockUser(userId);
-    if (user == null || password != mockPassword) {
-      throw const ServerException(
-        'User ID or password is not correct',
-        statusCode: 401,
-      );
-    }
-    if (deviceKey == 'dk-${user['userId']}') {
-      return LoginResponseModel.fromJson({'session': _mockSession(user)});
-    }
-    return LoginResponseModel.fromJson({
-      'otpRequired': true,
-      'otpReference': 'otp-login-${user['userId']}',
-      'sentTo': maskMobile(user['mobile']),
-    });
-  }
-
-  /// Mock A03: the reply depends on why the OTP was sent (see the
-  /// references made in [mockLogin] and `OtpResponseModel.mockRequest`).
+  /// Mock A03: the reply depends on why the OTP was sent
+  /// (see `OtpResponseModel.mockRequest`).
   factory LoginResponseModel.mockVerify({
     required String otpReference,
     required String otp,

@@ -19,6 +19,10 @@ class AlertCard extends StatelessWidget {
   /// functions (§11.6); others see the alert read-only.
   final bool showActions;
 
+  /// False while offline: Ack and T · PT · F · M are shown greyed out and
+  /// can't be pressed (they need the server).
+  final bool actionsEnabled;
+
   const AlertCard({
     super.key,
     required this.alert,
@@ -26,6 +30,7 @@ class AlertCard extends StatelessWidget {
     required this.onAck,
     required this.onFeedback,
     this.showActions = true,
+    this.actionsEnabled = true,
   });
 
   @override
@@ -76,28 +81,37 @@ class AlertCard extends StatelessWidget {
               ],
               if (showActions) ...[
                 const SizedBox(height: 12),
-                Row(
-                  children: [
-                    _AckButton(acknowledged: alert.acknowledged, onTap: onAck),
-                    Container(
-                      width: 1,
-                      height: 32,
-                      margin: const EdgeInsets.symmetric(horizontal: 10),
-                      color: AppColors.border,
+                IgnorePointer(
+                  ignoring: !actionsEnabled,
+                  child: Opacity(
+                    opacity: actionsEnabled ? 1 : 0.4,
+                    child: Row(
+                      children: [
+                        _AckButton(
+                          acknowledged: alert.acknowledged,
+                          onTap: onAck,
+                        ),
+                        Container(
+                          width: 1,
+                          height: 32,
+                          margin: const EdgeInsets.symmetric(horizontal: 10),
+                          color: AppColors.border,
+                        ),
+                        Expanded(
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [
+                              for (final f in AlertFeedback.values)
+                                _FeedbackButton(
+                                  feedback: f,
+                                  onTap: () => onFeedback(f),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
-                    Expanded(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          for (final f in AlertFeedback.values)
-                            _FeedbackButton(
-                              feedback: f,
-                              onTap: () => onFeedback(f),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ],
             ],

@@ -6,6 +6,9 @@ final class HealthLiveState extends Equatable {
   final HealthLive? live;
   final String? error;
 
+  /// When [live] was loaded; shown when a refresh fails.
+  final DateTime? loadedAt;
+
   /// H02 load: stations for the Pictorial view.
   final BlocStatus pictorialStatus;
   final List<StationHealth>? stations;
@@ -15,6 +18,7 @@ final class HealthLiveState extends Equatable {
     this.status = BlocStatus.initial,
     this.live,
     this.error,
+    this.loadedAt,
     this.pictorialStatus = BlocStatus.initial,
     this.stations,
     this.pictorialError,
@@ -30,19 +34,30 @@ final class HealthLiveState extends Equatable {
     BlocStatus? status,
     HealthLive? Function()? live,
     String? Function()? error,
+    DateTime? Function()? loadedAt,
     BlocStatus? pictorialStatus,
     List<StationHealth>? Function()? stations,
     String? Function()? pictorialError,
-  }) =>
-      HealthLiveState(
-        status: status ?? this.status,
-        live: live != null ? live() : this.live,
-        error: error != null ? error() : this.error,
-        pictorialStatus: pictorialStatus ?? this.pictorialStatus,
-        stations: stations != null ? stations() : this.stations,
-        pictorialError: pictorialError != null ? pictorialError() : this.pictorialError,
-      );
+  }) => HealthLiveState(
+    status: status ?? this.status,
+    live: live != null ? live() : this.live,
+    error: error != null ? error() : this.error,
+    loadedAt: loadedAt != null ? loadedAt() : this.loadedAt,
+    pictorialStatus: pictorialStatus ?? this.pictorialStatus,
+    stations: stations != null ? stations() : this.stations,
+    pictorialError: pictorialError != null
+        ? pictorialError()
+        : this.pictorialError,
+  );
 
   @override
-  List<Object?> get props => [status, live, error, pictorialStatus, stations, pictorialError];
+  List<Object?> get props => [
+    status,
+    live,
+    error,
+    loadedAt,
+    pictorialStatus,
+    stations,
+    pictorialError,
+  ];
 }
