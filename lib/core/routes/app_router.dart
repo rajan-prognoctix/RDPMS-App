@@ -24,6 +24,7 @@ import '../../features/legal/presentation/pages/legal_page.dart';
 import '../../features/dashboard/presentation/pages/dashboard_page.dart';
 import '../../features/equipment_room/presentation/pages/equipment_room_page.dart';
 import '../../features/notifications/presentation/pages/notifications_page.dart';
+import '../../features/performance/presentation/pages/actual_failure_page.dart';
 import '../../features/performance/presentation/pages/performance_page.dart';
 import '../../features/profile/presentation/pages/help_page.dart';
 import '../../features/profile/presentation/pages/profile_page.dart';
@@ -94,6 +95,7 @@ final appRouter = GoRouter(
     GoRoute(path: RouteNames.assetDetail, parentNavigatorKey: _rootKey, builder: (_, _) => const AssetDetailPage()),
     GoRoute(path: RouteNames.assetUtilization, parentNavigatorKey: _rootKey, builder: (_, _) => const AssetUtilizationPage()),
     GoRoute(path: RouteNames.performance, parentNavigatorKey: _rootKey, builder: (_, _) => const PerformancePage()),
+    GoRoute(path: RouteNames.actualFailures, parentNavigatorKey: _rootKey, builder: (_, _) => const ActualFailurePage()),
     GoRoute(path: RouteNames.admin, parentNavigatorKey: _rootKey, builder: (_, _) => const AdminPage()),
     GoRoute(
       path: RouteNames.adminCreateUser,

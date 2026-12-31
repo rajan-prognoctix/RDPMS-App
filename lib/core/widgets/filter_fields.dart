@@ -16,6 +16,7 @@ class FilterFields {
   static const causeKey = 'cause';
   static const statusKey = 'status';
   static const feedbackKey = 'feedback';
+  static const alertSourceKey = 'alertSource';
 
   /// Asset number values are `"<sc>|<asset_number_code>"`: the same asset
   /// number can exist at several stations (Annex F).
@@ -28,6 +29,18 @@ class FilterFields {
     label: 'Alert type',
     allowCombined: combined,
     options: (_, _) => [for (final t in AlertType.values) FilterOption(t.code)],
+  );
+
+  /// What raised the alert (§13.8): threshold logic of Annex C or an AI/ML
+  /// model. Used on Alert History, Alert Summary and Performance.
+  static FilterField alertSource({bool combined = false}) => FilterField(
+    key: alertSourceKey,
+    label: 'Alert source',
+    allowCombined: combined,
+    options: (_, _) => const [
+      FilterOption('LOGIC', 'Logic (Annex C)'),
+      FilterOption('AI_ML', 'AI/ML model'),
+    ],
   );
 
   /// `asset_type_code` of assets at the chosen stations.

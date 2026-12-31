@@ -1,4 +1,5 @@
 import '../../../../core/utils/date_formats.dart';
+import '../../../../core/utils/json_read.dart';
 import '../../domain/entities/actual_failures.dart';
 
 /// K02 — a station's assets for one date with any saved actual failures
@@ -8,6 +9,8 @@ class ActualFailuresModel extends ActualFailures {
     required super.station,
     required super.date,
     required super.rows,
+    super.from,
+    super.periodDays,
     super.savedBy,
     super.savedAt,
   });
@@ -19,6 +22,8 @@ class ActualFailuresModel extends ActualFailures {
       rows: (json['rows'] as List? ?? [])
           .map((e) => ActualFailureRowModel.fromJson(e))
           .toList(),
+      from: JsonRead.strOrNull(json['from']),
+      periodDays: JsonRead.integer(json['periodDays'], fallback: 1),
       savedBy: json['savedBy'],
       savedAt: DateFormats.parseApi(json['savedAt']),
     );

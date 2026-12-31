@@ -20,6 +20,7 @@ import '../../../../injection_container.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
 import '../../../connectivity/presentation/bloc/connectivity_context.dart';
 import '../../../connectivity/presentation/widgets/reload_when_online.dart';
+import '../../domain/entities/alert.dart';
 import '../bloc/alert_live_bloc.dart';
 import '../widgets/alert_card.dart';
 import '../widgets/feedback_sheet.dart';
@@ -135,8 +136,8 @@ class _AlertLiveViewState extends State<_AlertLiveView> {
     );
   }
 
-  void _ack(RdpmsAlert alert) {
-    context.read<AlertLiveBloc>().add(AlertAcknowledged(alert.id));
+  void _ack(String alertId) {
+    context.read<AlertLiveBloc>().add(AlertAcknowledged(alertId));
   }
 
   Future<void> _feedback(RdpmsAlert alert, AlertFeedback? f) async {
@@ -154,9 +155,9 @@ class _AlertLiveViewState extends State<_AlertLiveView> {
   }
 
   /// Feedback may be given on the detail page, so reload on return.
-  Future<void> _openDetail(RdpmsAlert alert) async {
+  Future<void> _openDetail(String alertId) async {
     final bloc = context.read<AlertLiveBloc>();
-    await context.push(RouteNames.alertDetail(alert.id));
+    await context.push(RouteNames.alertDetail(alertId));
     bloc.add(const AlertLiveReloaded());
   }
 
@@ -164,8 +165,7 @@ class _AlertLiveViewState extends State<_AlertLiveView> {
   Widget build(BuildContext context) {
     final state = context.watch<AlertLiveBloc>().state;
     final live = state.live;
-    final alerts =
-        live?.alerts.map((a) => a.toAlert()).toList() ?? const <RdpmsAlert>[];
+    final alerts = live?.alerts ?? const <Alert>[];
     final canControl = context.watchRole().canControl;
     final online = context.watchIsOnline();
 
@@ -221,10 +221,10 @@ class _AlertLiveViewState extends State<_AlertLiveView> {
                   ),
                 ...alerts.map(
                   (a) => AlertCard(
-                    alert: a,
-                    onTap: () => _openDetail(a),
-                    onAck: () => _ack(a),
-                    onFeedback: (f) => _feedback(a, f),
+                    source: a,
+                    onTap: () => _openDetail(a.id),
+                    onAck: () => _ack(a.id),
+                    onFeedback: (f) => _feedback(a.toAlert(), f),
                     showActions: canControl,
                     actionsEnabled: online,
                   ),

@@ -1,7 +1,9 @@
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:fpdart/fpdart.dart';
 
 import '../../../../core/bloc/bloc_status.dart';
+import '../../../../core/error/failures.dart';
 import '../../domain/entities/alert_detail.dart';
 import '../../domain/entities/alert_requests.dart';
 import '../../domain/usecases/alerts_usecases.dart';
@@ -9,16 +11,22 @@ import '../../domain/usecases/alerts_usecases.dart';
 part 'alert_detail_event.dart';
 part 'alert_detail_state.dart';
 
-/// Alert details: D02, and D04 feedback from the bottom button.
+/// Alert details: D02, D04 feedback from the bottom button and D10 change of
+/// feedback by JE/SSE.
 /// The feedback result is in [AlertDetailState.actionStatus].
 class AlertDetailBloc extends Bloc<AlertDetailEvent, AlertDetailState> {
   final GetAlertDetail getAlertDetail;
   final GiveFeedback giveFeedback;
+  final ChangeFeedback changeFeedback;
 
-  AlertDetailBloc({required this.getAlertDetail, required this.giveFeedback})
-    : super(const AlertDetailState()) {
+  AlertDetailBloc({
+    required this.getAlertDetail,
+    required this.giveFeedback,
+    required this.changeFeedback,
+  }) : super(const AlertDetailState()) {
     on<AlertDetailRequested>(_onRequested);
     on<AlertDetailFeedbackSubmitted>(_onFeedbackSubmitted);
+    on<AlertDetailFeedbackChanged>(_onFeedbackChanged);
   }
 
   Future<void> _onRequested(
@@ -32,13 +40,28 @@ class AlertDetailBloc extends Bloc<AlertDetailEvent, AlertDetailState> {
   Future<void> _onFeedbackSubmitted(
     AlertDetailFeedbackSubmitted event,
     Emitter<AlertDetailState> emit,
+  ) => _act(
+    () => giveFeedback(FeedbackParams(state.alertId, event.request)),
+    emit,
+  );
+
+  Future<void> _onFeedbackChanged(
+    AlertDetailFeedbackChanged event,
+    Emitter<AlertDetailState> emit,
+  ) => _act(
+    () => changeFeedback(ReviewParams(state.alertId, event.request)),
+    emit,
+  );
+
+  /// Runs D04 / D10, puts the result in the state and reloads the alert.
+  Future<void> _act(
+    Future<Either<Failure, void>> Function() action,
+    Emitter<AlertDetailState> emit,
   ) async {
     emit(
       state.copyWith(actionStatus: BlocStatus.loading, actionError: () => null),
     );
-    final result = await giveFeedback(
-      FeedbackParams(state.alertId, event.request),
-    );
+    final result = await action();
     final error = result.getLeft().toNullable()?.message;
     emit(
       state.copyWith(

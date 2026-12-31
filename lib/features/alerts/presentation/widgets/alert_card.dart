@@ -3,14 +3,19 @@ import 'package:flutter/material.dart';
 import '../../../../core/mock/mock_models.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/date_formats.dart';
 import '../../../../core/widgets/status_badge.dart';
+import '../../domain/entities/alert.dart';
+import '../../domain/entities/repeat_alert.dart';
+import 'due_by_text.dart';
 
 /// Live alert card (Annex G "Alert Live"): station + asset, date & time, cause_code,
 /// Failure/Predictive badge, an Ack pill and round buttons T · PT · F · M
 /// (remarks are entered in the feedback sheet; no separate Remark button).
 class AlertCard extends StatelessWidget {
-  final RdpmsAlert alert;
+  /// The alert as sent by the server (D01).
+  final Alert source;
   final VoidCallback onTap;
   final VoidCallback onAck;
   final ValueChanged<AlertFeedback?> onFeedback;
@@ -25,7 +30,7 @@ class AlertCard extends StatelessWidget {
 
   const AlertCard({
     super.key,
-    required this.alert,
+    required this.source,
     required this.onTap,
     required this.onAck,
     required this.onFeedback,
@@ -35,6 +40,7 @@ class AlertCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final alert = source.toAlert();
     final color = alertTypeColor(alert.type);
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -66,6 +72,11 @@ class AlertCard extends StatelessWidget {
               ),
               const SizedBox(height: 4),
               Text(
+                '${source.zone} / ${source.division} · ${source.assetTypeName}',
+                style: AppTextStyles.caption,
+              ),
+              const SizedBox(height: 2),
+              Text(
                 '${DateFormats.date(alert.incidence)}   ${DateFormats.time(alert.incidence)}'
                 '   ·   ${DateFormats.duration(alert.duration)}',
                 style: const TextStyle(color: Colors.black54, fontSize: 12),
@@ -75,10 +86,7 @@ class AlertCard extends StatelessWidget {
                 alert.causeCode,
                 style: TextStyle(fontWeight: FontWeight.w600, color: color),
               ),
-              if (alert.isEscalated || alert.nextEscalation != null) ...[
-                const SizedBox(height: 8),
-                EscalationPill(alert: alert),
-              ],
+              _Details(source: source),
               if (showActions) ...[
                 const SizedBox(height: 12),
                 IgnorePointer(
@@ -212,104 +220,59 @@ class _FeedbackButton extends StatelessWidget {
   }
 }
 
-/// Escalation on the alert card (Annex D §13.3): every higher authority the
-/// alert has already been pushed to, with the time, and the next one due if
-/// feedback is still not given. Hidden when there is nothing to show.
-class EscalationPill extends StatelessWidget {
-  final RdpmsAlert alert;
-
-  const EscalationPill({super.key, required this.alert});
-
-  static String _when(DateTime d) {
-    final now = DateTime.now();
-    final sameDay =
-        d.year == now.year && d.month == now.month && d.day == now.day;
-    return sameDay ? DateFormats.time(d) : DateFormats.dateTime(d);
-  }
+/// Server fields of the alert (web Alert Live columns): Zone / Division, asset
+/// type, cause detail, rectification, highest level it was sent to (Annex D
+/// §13) and when feedback is due (Annex D §6).
+class _Details extends StatelessWidget {
+  final Alert source;
+  const _Details({required this.source});
 
   @override
   Widget build(BuildContext context) {
-    final sent = alert.escalations;
-    final next = alert.nextEscalation;
-    if (sent.isEmpty && next == null) return const SizedBox.shrink();
-
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        color: sent.isEmpty ? AppColors.neutralSoft : AppColors.predictiveSoft,
-        borderRadius: BorderRadius.circular(8),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.trending_up,
-                size: 16,
-                color: sent.isEmpty
-                    ? AppColors.textMuted
-                    : AppColors.predictiveText,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                sent.isEmpty ? 'Not escalated yet' : 'Escalated to',
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: sent.isEmpty
-                      ? AppColors.textMuted
-                      : AppColors.predictiveText,
-                ),
-              ),
-            ],
-          ),
-          if (sent.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (final e in sent)
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: AppColors.predictive),
-                    ),
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: e.level,
-                            style: const TextStyle(fontWeight: FontWeight.w700),
-                          ),
-                          TextSpan(text: '  ${_when(e.sentAt)}'),
-                        ],
-                      ),
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: AppColors.predictiveText,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ],
-          if (next != null) ...[
-            const SizedBox(height: 6),
-            Text(
-              'Next: ${next.level} at ${_when(next.sentAt)} if feedback is not given',
-              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
-            ),
-          ],
+    final a = source;
+    final level = EscalationLevel.fromCode(a.escalationLevel);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (a.causeDetail.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(a.causeDetail, style: AppTextStyles.caption),
         ],
-      ),
+        const SizedBox(height: 8),
+        _row(
+          'Rectification',
+          Text(
+            a.rectification == null
+                ? '-----'
+                : DateFormats.dateTime(a.rectification!),
+            style: AppTextStyles.mono.copyWith(fontSize: 12),
+          ),
+        ),
+        _row(
+          'Sent up to',
+          Text(
+            level.label,
+            style: AppTextStyles.caption.copyWith(
+              fontWeight: FontWeight.w700,
+              color: level == EscalationLevel.maintainer
+                  ? AppColors.textMain
+                  : AppColors.predictiveText,
+            ),
+          ),
+        ),
+        _row('Feedback due by', DueByText(a.feedbackDueBy, fontSize: 12)),
+      ],
     );
   }
+
+  Widget _row(String label, Widget value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(width: 110, child: Text(label, style: AppTextStyles.caption)),
+        Expanded(child: value),
+      ],
+    ),
+  );
 }

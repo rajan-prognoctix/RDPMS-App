@@ -3,12 +3,16 @@ import 'package:equatable/equatable.dart';
 /// D06 — one row of Alert Summary (POST /alerts/summary): cleared alerts
 /// counted per group. A combined field comes back as "-----".
 class AlertSummaryRow extends Equatable {
+  /// "yyyy-MM" on a month-wise search; null otherwise.
+  final String? month;
   final String zone;
   final String division;
   final String station;
 
   /// "FAILURE", "PREDICTIVE" or "-----".
   final String alertType;
+  /// "LOGIC", "AI_ML" or "-----"; null when not sent.
+  final String? alertSource;
   final String assetTypeName;
   final String assetNumber;
   final String cause;
@@ -31,6 +35,8 @@ class AlertSummaryRow extends Equatable {
     required this.trueCount,
     required this.partlyTrue,
     required this.percent,
+    this.month,
+    this.alertSource,
   });
 
   @override
@@ -46,5 +52,7 @@ class AlertSummaryRow extends Equatable {
         trueCount,
         partlyTrue,
         percent,
+        month,
+        alertSource,
       ];
 }

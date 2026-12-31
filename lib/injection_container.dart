@@ -1,6 +1,5 @@
 import 'package:get_it/get_it.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-
 import 'core/network/api_client.dart';
 import 'core/services/network_info.dart';
 import 'core/services/photo_picker_service.dart';

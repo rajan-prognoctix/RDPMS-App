@@ -31,6 +31,11 @@ class ReviewItem extends Equatable {
   final String? vendorRemark;
   final DateTime? vendorAt;
   final DateTime? vendorDueBy;
+  /// JE/SSE may change the feedback until; null = no time limit.
+  final DateTime? reviewDueBy;
+
+  /// The vendor's time ended without a remark.
+  final bool vendorMissed;
   final String? finalFeedback;
   final String? finalRemarks;
   final String? finalBy;
@@ -45,6 +50,8 @@ class ReviewItem extends Equatable {
     this.vendorRemark,
     this.vendorAt,
     this.vendorDueBy,
+    this.reviewDueBy,
+    this.vendorMissed = false,
     this.finalFeedback,
     this.finalRemarks,
     this.finalBy,
@@ -68,6 +75,8 @@ class ReviewItem extends Equatable {
         vendorRemark,
         vendorAt,
         vendorDueBy,
+        reviewDueBy,
+        vendorMissed,
         finalFeedback,
         finalRemarks,
         finalBy,

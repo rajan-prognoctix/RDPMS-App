@@ -1,3 +1,4 @@
+import '../../../../core/utils/json_read.dart';
 import '../../domain/entities/alert_summary_row.dart';
 
 /// D06 — one row of Alert Summary (POST /alerts/summary): cleared alerts
@@ -15,6 +16,8 @@ class AlertSummaryRowModel extends AlertSummaryRow {
     required super.trueCount,
     required super.partlyTrue,
     required super.percent,
+    super.month,
+    super.alertSource,
   });
 
   factory AlertSummaryRowModel.fromJson(Map<String, dynamic> json) {
@@ -30,6 +33,8 @@ class AlertSummaryRowModel extends AlertSummaryRow {
       trueCount: json['trueCount'] ?? 0,
       partlyTrue: json['partlyTrue'] ?? 0,
       percent: (json['percent'] as num? ?? 0).toDouble(),
+      month: JsonRead.strOrNull(json['month']),
+      alertSource: JsonRead.strOrNull(json['alertSource']),
     );
   }
 

@@ -24,3 +24,12 @@ final class AlertDetailFeedbackSubmitted extends AlertDetailEvent {
   @override
   List<Object?> get props => [request];
 }
+
+/// JE/SSE changed the feedback or remarks of the shown cleared alert (D10).
+final class AlertDetailFeedbackChanged extends AlertDetailEvent {
+  final ReviewRequest request;
+  const AlertDetailFeedbackChanged(this.request);
+
+  @override
+  List<Object?> get props => [request];
+}

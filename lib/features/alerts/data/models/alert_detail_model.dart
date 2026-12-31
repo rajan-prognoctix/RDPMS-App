@@ -1,7 +1,10 @@
  import '../../../../core/utils/date_formats.dart';
 import '../../../../core/utils/json_read.dart';
 import '../../domain/entities/alert_detail.dart';
+import '../../domain/entities/repeat_alert.dart';
+import '../../domain/entities/review_item.dart';
 import 'alert_model.dart';
+import 'review_item_model.dart';
 
 /// D02 — Alert details (GET /alerts/{id}): the Alert plus the technical
 /// information at the time of the alert (Annex D §1).
@@ -13,6 +16,11 @@ class AlertDetailModel extends AlertDetail {
     required super.trace,
     required super.traceLabel,
     required super.trail,
+    super.feedbackBy,
+    super.remainingLifeDays,
+    super.escalation,
+    super.heldBack,
+    super.reviewOpen,
   });
 
   factory AlertDetailModel.fromJson(Map<String, dynamic> json) {
@@ -30,8 +38,39 @@ class AlertDetailModel extends AlertDetail {
       trail: (json['trail'] as List? ?? [])
           .map((e) => TrailEntryModel.fromJson(e))
           .toList(),
+      feedbackBy: JsonRead.strOrNull(json['feedbackBy']),
+      remainingLifeDays: _number(json['remainingLifeDays'])?.round(),
+      escalation: [
+        for (final e in _maps(json['escalation']))
+          AlertEscalationStep(
+            level: EscalationLevel.fromCode(JsonRead.strOrNull(e['level'])),
+            sent: JsonRead.boolean(e['sent']),
+            dueAt: DateFormats.parseApi(e['dueAt']),
+            repeatsSent: JsonRead.integer(e['repeatsSent']),
+            repeatHours: _number(e['repeatHours'])?.round(),
+            nextAt: DateFormats.parseApi(e['nextAt']),
+            recipients: [
+              if (e['recipients'] is List)
+                for (final r in e['recipients'] as List) JsonRead.str(r),
+            ],
+          ),
+      ],
+      heldBack: [
+        for (final e in _maps(json['heldBack']))
+          HeldBackAlert(
+            at: DateFormats.parseApi(e['at']),
+            alertType: JsonRead.str(e['alertType']),
+            alertSource: JsonRead.strOrNull(e['alertSource']),
+            causeCode: JsonRead.str(e['causeCode']),
+            causeDetail: JsonRead.str(e['causeDetail']),
+          ),
+      ],
+      reviewOpen: JsonRead.boolean(json['reviewOpen']),
     );
   }
+
+  static Iterable<Map<String, dynamic>> _maps(Object? json) =>
+      json is List ? json.whereType<Map<String, dynamic>>() : const [];
 
   /// Mock reply for alert [id], in the same shape as the API document.
   factory AlertDetailModel.mock(String id) {
@@ -57,7 +96,31 @@ class AlertDetailModel extends AlertDetail {
           : [],
       'traceLabel': isPoint ? 'Motor current during the operation (A)' : null,
       'trail': _mockTrail(alert),
+      'escalation': _mockEscalation(alert),
+      'reviewOpen': ReviewItemModel.mockJson.any(
+        (r) => (r['alert'] as Map?)?['id'] == id && r['stage'] != ReviewStages.closed,
+      ),
     });
+  }
+
+  /// Mock steps with the indicative first-push times of Annex D §13.3.
+  static List<Map<String, dynamic>> _mockEscalation(Map<String, dynamic> alert) {
+    final from = DateFormats.parseApi(alert['incidence']) ?? DateTime.now();
+    final stop = DateFormats.parseApi(alert['feedbackAt']) ?? DateTime.now();
+    const minutes = [0, 30, 60, 120, null];
+    return [
+      for (final l in EscalationLevel.values)
+        {
+          'level': l.code,
+          'sent': minutes[l.index] != null &&
+              !from.add(Duration(minutes: minutes[l.index]!)).isAfter(stop),
+          'dueAt': minutes[l.index] == null
+              ? null
+              : DateFormats.api(from.add(Duration(minutes: minutes[l.index]!))),
+          'repeatsSent': 0,
+          'recipients': const <String>[],
+        },
+    ];
   }
 
   /// Mock trail built from the alert's own times.
@@ -162,12 +225,13 @@ class TracePointModel extends TracePoint {
 
 /// One line of the alert trail.
 class TrailEntryModel extends TrailEntry {
-  const TrailEntryModel({required super.at, required super.text});
+  const TrailEntryModel({required super.at, required super.text, super.by});
 
   factory TrailEntryModel.fromJson(Map<String, dynamic> json) {
     return TrailEntryModel(
       at: DateFormats.parseApi(json['at']),
       text: JsonRead.str(json['text']),
+      by: JsonRead.strOrNull(json['by']),
     );
   }
 }

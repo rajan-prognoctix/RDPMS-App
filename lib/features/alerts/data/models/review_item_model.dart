@@ -1,4 +1,5 @@
 import '../../../../core/utils/date_formats.dart';
+import '../../../../core/utils/json_read.dart';
 import '../../domain/entities/review_item.dart';
 import 'alert_model.dart';
 
@@ -15,6 +16,8 @@ class ReviewItemModel extends ReviewItem {
     super.vendorRemark,
     super.vendorAt,
     super.vendorDueBy,
+    super.reviewDueBy,
+    super.vendorMissed,
     super.finalFeedback,
     super.finalRemarks,
     super.finalBy,
@@ -31,6 +34,8 @@ class ReviewItemModel extends ReviewItem {
       vendorRemark: json['vendorRemark'],
       vendorAt: DateFormats.parseApi(json['vendorAt']),
       vendorDueBy: DateFormats.parseApi(json['vendorDueBy']),
+      reviewDueBy: DateFormats.parseApi(json['reviewDueBy']),
+      vendorMissed: JsonRead.boolean(json['vendorMissed']),
       finalFeedback: json['finalFeedback'],
       finalRemarks: json['finalRemarks'],
       finalBy: json['finalBy'],

@@ -200,6 +200,7 @@ class _ActualFailureSheetState extends State<_ActualFailureSheet> {
                   loading: state.saving,
                   onPressed: state.saving ? null : () => _save(entry),
                 ),
+                const SizedBox(height: 35),
               ],
             ],
           ),

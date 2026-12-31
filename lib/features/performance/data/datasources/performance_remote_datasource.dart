@@ -22,7 +22,11 @@ class PerformanceRemoteDataSourceImpl implements PerformanceRemoteDataSource {
   @override
   Future<List<PerformanceModel>> getPerformance(SearchFilterRequest request) => callApi(
         api: () async {
-          final data = await client.post(ApiEndpoints.performance, data: request.toJson());
+          final data = await client.post(ApiEndpoints.performance, data: {
+            // K01 answers 400 without `alert_source`.
+            'alert_source': const ['ALL'],
+            ...request.toJson(),
+          });
           return PerformanceModel.listFromJson(data);
         },
         mock: PerformanceModel.mock,

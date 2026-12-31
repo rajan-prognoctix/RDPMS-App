@@ -21,11 +21,17 @@ class SearchFilterRequest {
   final List<String> cause;
   final List<String> alertStatus;
   final List<String> alertFeedback;
+
+  /// "LOGIC" / "AI_ML" (§13.8).
+  final List<String> alertSource;
   final List<String> roomType;
   final List<String> assetMake;
   final List<String> combine;
   final DateTime? from;
   final DateTime? to;
+
+  /// One set of rows per calendar month of the period (`group_by: month`).
+  final bool monthWise;
 
   const SearchFilterRequest({
     this.zone = const [],
@@ -37,11 +43,13 @@ class SearchFilterRequest {
     this.cause = const [],
     this.alertStatus = const [],
     this.alertFeedback = const [],
+    this.alertSource = const [],
     this.roomType = const [],
     this.assetMake = const [],
     this.combine = const [],
     this.from,
     this.to,
+    this.monthWise = false,
   });
 
   /// Filter keys used by pages for Equipment room type and Asset make.
@@ -74,11 +82,13 @@ class SearchFilterRequest {
           .map((v) => v.toUpperCase())
           .toList(),
       alertFeedback: values(FilterFields.feedbackKey),
+      alertSource: values(FilterFields.alertSourceKey),
       roomType: values(roomTypeKey),
       assetMake: values(assetMakeKey),
       combine: combine,
       from: filter.from,
       to: filter.to,
+      monthWise: filter.monthWise,
     );
   }
 
@@ -96,11 +106,12 @@ class SearchFilterRequest {
     to: to,
   );
 
-  /// Page filter key → name sent in `combine`.
+  /// Page filter key → name sent in `combine` (Swagger D06: `assetNumber`).
   static const _combineNames = {
-    FilterFields.alertTypeKey: 'alert_type',
-    FilterFields.assetTypeKey: 'asset_type',
-    FilterFields.assetNumberKey: 'asset_number',
+    FilterFields.alertTypeKey: 'alertType',
+    FilterFields.alertSourceKey: 'alertSource',
+    FilterFields.assetTypeKey: 'assetType',
+    FilterFields.assetNumberKey: 'assetNumber',
     FilterFields.causeKey: 'cause',
   };
 
@@ -121,6 +132,21 @@ class SearchFilterRequest {
       'station': orAll(station),
     };
   }
+
+  /// Body of Alert History (D05) and Alert Summary (D06): there every filter
+  /// is required, `["ALL"]` = no filter.
+  Map<String, dynamic> toAlertReportJson() => {
+    for (final key in const [
+      'alert_type',
+      'alert_source',
+      'asset_number',
+      'cause',
+      'alert_status',
+    ])
+      key: const ['ALL'],
+    'alert_feedback': alertFeedback.isEmpty ? const ['ALL'] : alertFeedback,
+    ...toJson(),
+  };
 
   /// Body as the gateway expects it (Swagger `SearchFilter`):
   /// - zone / division / station / asset_type: an empty list is sent as
@@ -143,11 +169,13 @@ class SearchFilterRequest {
       // Alert History filters by Alert Feedback (Annex E p.168); the
       // gateway's key is `feedbacks`.
       if (alertFeedback.isNotEmpty) 'feedbacks': alertFeedback,
+      if (alertSource.isNotEmpty) 'alert_source': alertSource,
       if (roomType.isNotEmpty) 'room_type': roomType,
       if (assetMake.isNotEmpty) 'asset_make': assetMake,
       'combine': combine,
       if (from != null) 'from': DateFormats.api(from!),
       if (to != null) 'to': DateFormats.api(to!),
+      if (monthWise && from != null && to != null) 'group_by': 'month',
     };
   }
 }

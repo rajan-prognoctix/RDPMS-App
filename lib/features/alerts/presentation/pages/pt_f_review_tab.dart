@@ -23,7 +23,8 @@ import '../bloc/alert_review_bloc.dart';
 import '../widgets/final_feedback_sheet.dart';
 import '../../../connectivity/presentation/widgets/reload_when_online.dart';
 
-/// PT / F review for JE/SSE (Annex D §6.1–6.2, §7; Annex E §7.1 and §7.4 note;
+/// PT / F review: JE/SSE give the final feedback, other users (not Guest) see
+/// it read-only (Annex D §6.1–6.2, §7; Annex E §7.1 and §7.4 note;
 /// fields from design W08). When the maintainer gives PT or F, the vendor adds
 /// a remark, then JE/SSE gives the final feedback with remarks (D07, D09).
 class PtFReviewTab extends StatelessWidget {
@@ -54,10 +55,12 @@ class _PtFReviewViewState extends State<_PtFReviewView> {
 
   Future<void> _review(ReviewItem item) async {
     final bloc = context.read<AlertReviewBloc>();
-    await showFinalFeedbackSheet(
+    await showFinalFeedbackSheet<AlertReviewBloc, AlertReviewState>(
       context,
       item.toAlert(),
       bloc: bloc,
+      status: (s) => s.reviewStatus,
+      error: (s) => s.actionError,
       onSave: (request) =>
           bloc.add(AlertReviewSubmitted(item.alert.id, request)),
     );
@@ -147,6 +150,12 @@ class _ReviewCard extends StatelessWidget {
     final a = item.alert;
     final type = Alert.alertTypeOf(a.alertType);
     final stage = item.stage;
+    final now = DateTime.now();
+    final vendorOverdue = item.vendorDueBy?.isBefore(now) ?? false;
+    // After this time the maintainer's feedback stands (Annex D §6).
+    final reviewEnded =
+        stage == ReviewStages.awaitingReview &&
+        (item.reviewDueBy?.isBefore(now) ?? false);
 
     return AppCard(
       margin: const EdgeInsets.only(top: 10),
@@ -201,12 +210,21 @@ class _ReviewCard extends StatelessWidget {
           _Block(
             title: 'Vendor remark',
             heading: item.vendorRemark,
-            body: item.vendorRemark == null
-                ? 'Waiting for the vendor remark.'
-                : null,
+            body: item.vendorRemark != null
+                ? null
+                : item.vendorMissed
+                ? "No remark: the vendor's time ended. JE/SSE decides."
+                : item.vendorDueBy == null
+                ? 'Awaited, no time limit.'
+                : 'Waiting for the vendor remark.',
             by: item.vendorRemark == null && item.vendorDueBy != null
-                ? 'Due by'
+                ? (item.vendorMissed
+                      ? 'Time ended'
+                      : vendorOverdue
+                      ? 'Overdue, due by'
+                      : 'Due by')
                 : null,
+            alert: item.vendorRemark == null && vendorOverdue,
             time: item.vendorRemark == null ? item.vendorDueBy : item.vendorAt,
           ),
           const SizedBox(height: 10),
@@ -218,14 +236,30 @@ class _ReviewCard extends StatelessWidget {
                   '${item.finalBy == null ? '' : ' · ${item.finalBy}'}',
               body: item.finalRemarks,
             )
-          else if (stage == ReviewStages.awaitingReview && canReview)
-            GradientButton(label: 'Give final feedback', onPressed: onReview)
-          else
+          else if (reviewEnded)
+            _Block(
+              title: 'JE/SSE final feedback',
+              body: "Time for change ended. The maintainer's feedback stands.",
+              by: 'Ended',
+              time: item.reviewDueBy,
+            )
+          else if (stage == ReviewStages.awaitingReview && canReview) ...[
+            GradientButton(label: 'Give final feedback', onPressed: onReview),
+            if (item.reviewDueBy != null) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Change by ${DateFormats.dateTime(item.reviewDueBy!)}',
+                style: AppTextStyles.caption,
+              ),
+            ],
+          ] else
             _Block(
               title: 'JE/SSE final feedback',
               body: stage == ReviewStages.awaitingVendor
                   ? 'Given after the vendor remark.'
                   : 'Pending with JE/SSE.',
+              by: item.reviewDueBy == null ? null : 'Due by',
+              time: item.reviewDueBy,
             ),
         ],
       ),
@@ -243,12 +277,16 @@ class _Block extends StatelessWidget {
   final String? by;
   final DateTime? time;
 
+  /// Show [by] in red (time over).
+  final bool alert;
+
   const _Block({
     required this.title,
     this.heading,
     this.body,
     this.by,
     this.time,
+    this.alert = false,
   });
 
   @override
@@ -286,6 +324,7 @@ class _Block extends StatelessWidget {
                     style: AppTextStyles.caption.copyWith(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
+                      color: alert ? AppColors.failure : null,
                     ),
                   ),
                 if (time != null)

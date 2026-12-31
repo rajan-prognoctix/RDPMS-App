@@ -104,6 +104,7 @@ class _DashboardViewState extends State<_DashboardView> {
                         StaleDataNote(loadedAt: state.loadedAt!),
                       if (!loading && summary != null) ...[
                         _TotalCard(
+                          total: summary.total.total,
                           healthy: summary.total.healthy,
                           predictive: summary.total.predictive,
                           failure: summary.total.failure,
@@ -173,8 +174,9 @@ class _DashboardViewState extends State<_DashboardView> {
 }
 
 class _TotalCard extends StatelessWidget {
-  final int healthy, predictive, failure;
+  final int total, healthy, predictive, failure;
   const _TotalCard({
+    required this.total,
     required this.healthy,
     required this.predictive,
     required this.failure,
@@ -182,7 +184,6 @@ class _TotalCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final total = healthy + predictive + failure;
     return Card(
       child: Padding(
         padding: AppSpacing.cardPadding,

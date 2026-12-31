@@ -33,16 +33,28 @@ class VendorRemarkRequest extends Equatable {
   List<Object?> get props => [remark];
 }
 
-/// D09 — JE/SSE final feedback (POST /alerts/{id}/review).
+/// D09 — JE/SSE final feedback (POST /alerts/{id}/review), and D10 — change of
+/// the feedback of a cleared alert (POST /alerts/{id}/feedback/change).
 class ReviewRequest extends Equatable {
   /// "T", "PT", "F" or "M".
   final String feedback;
   final String remarks;
 
-  const ReviewRequest({required this.feedback, required this.remarks});
+  /// Required when [feedback] is "PT"; becomes the alert's cause.
+  final String? causeCode;
+
+  /// Corrected maintainer's remarks; null = not changed.
+  final String? maintainerRemarks;
+
+  const ReviewRequest({
+    required this.feedback,
+    required this.remarks,
+    this.causeCode,
+    this.maintainerRemarks,
+  });
 
   @override
-  List<Object?> get props => [feedback, remarks];
+  List<Object?> get props => [feedback, remarks, causeCode, maintainerRemarks];
 }
 
 /// E02 — activate or change maintenance mode (POST /maintenance).

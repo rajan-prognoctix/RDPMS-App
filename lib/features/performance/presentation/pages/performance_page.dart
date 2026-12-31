@@ -1,18 +1,24 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 
+import '../../../../core/auth/jurisdiction.dart';
 import '../../../../core/network/search_filter_request.dart';
+import '../../../../core/routes/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/app_text_styles.dart';
+import '../../../../core/utils/date_formats.dart';
 import '../../../../core/widgets/app_data_table.dart';
 import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/common_widgets.dart';
-import '../../../../core/widgets/filter_bar.dart';
+import '../../../../core/widgets/filter_fields.dart';
+import '../../../../core/widgets/search_filter.dart';
+import '../../../../core/widgets/search_filter_sheet.dart';
 import '../../../../injection_container.dart';
 import '../../../auth/presentation/bloc/auth_context.dart';
 import '../../domain/entities/performance.dart';
 import '../bloc/performance_bloc.dart';
-import '../widgets/actual_failure_sheet.dart';
 import '../../../lookups/domain/entities/lookup_lists.dart';
 import '../../../lookups/presentation/widgets/lookups_gate.dart';
 
@@ -22,34 +28,67 @@ class PerformancePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (_) => sl<PerformanceBloc>(),
-      child: const _PerformanceView(),
+    return SafeArea(
+      top: false,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Performance of RDPMS'),
+          actions: [
+            if (context.watchRole().canEnterActualFailures)
+              TextButton.icon(
+                onPressed: () => context.push(RouteNames.actualFailures),
+                icon: const Icon(Icons.add_task),
+                label: const Text('Actual Failure entry'),
+              ),
+          ],
+        ),
+        body: LookupsGate(
+          kinds: LookupKind.places,
+          // Built after the search lists: the starting zone / division may
+          // come from them.
+          child: Builder(
+            builder: (context) => BlocProvider(
+              create: (_) => sl<PerformanceBloc>(),
+              child: _PerformanceView(
+                start: SearchFilter.start(Jurisdiction.of(context), days: 30),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
 
 class _PerformanceView extends StatefulWidget {
-  const _PerformanceView();
+  /// The user's starting filter (last 30 days).
+  final SearchFilter start;
+  const _PerformanceView({required this.start});
 
   @override
   State<_PerformanceView> createState() => _PerformanceViewState();
 }
 
 class _PerformanceViewState extends State<_PerformanceView> {
-  DateTimeRange _range = defaultRange(30);
+  /// Applied on Search; null = [_PerformanceView.start].
+  SearchFilter? _filter;
 
-  void _search(LocationFilter location) {
-    context.read<PerformanceBloc>().add(
-      PerformanceRequested(
-        SearchFilterRequest.fromLocation(
-          location,
-          from: _range.start,
-          to: _range.end,
-        ),
-      ),
-    );
+  static final _fields = [FilterFields.alertSource()];
+
+  @override
+  void initState() {
+    super.initState();
+    _load(widget.start);
   }
+
+  void _search(SearchFilter filter) {
+    setState(() => _filter = filter);
+    _load(filter);
+  }
+
+  void _load(SearchFilter filter) => context.read<PerformanceBloc>().add(
+    PerformanceRequested(SearchFilterRequest.fromFilter(filter)),
+  );
 
   Widget _pct(double v) => Text(
     '${v.toStringAsFixed(2)}%',
@@ -74,111 +113,93 @@ class _PerformanceViewState extends State<_PerformanceView> {
   Widget build(BuildContext context) {
     final state = context.watch<PerformanceBloc>().state;
     final rows = state.rows;
+    final monthWise = rows?.any((r) => r.month != null) ?? false;
 
-    return SafeArea(
-      top: false,
-      child: Scaffold(
-        appBar: AppBar(
-          title: const Text('Performance of RDPMS'),
-          actions: [
-            if (context.watchRole().canEnterActualFailures)
-              TextButton.icon(
-                onPressed: () => showActualFailureSheet(context),
-                icon: const Icon(Icons.add_task),
-                label: const Text('Actual Failure entry'),
-              ),
-          ],
+    return ListView(
+      children: [
+        SearchFilterBar(
+          filter: _filter ?? widget.start,
+          reset: widget.start,
+          fields: _fields,
+          stationsCombined: true,
+          monthWise: true,
+          onSearch: _search,
         ),
-        body: LookupsGate(
-          kinds: LookupKind.places,
-          child: ListView(
+        Padding(
+          padding: AppSpacing.screenPadding,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              FilterBar(
-                extraFilters: [
-                  DateRangeButton(
-                    range: _range,
-                    onChanged: (r) => setState(() => _range = r),
-                  ),
-                ],
-                onSearch: _search,
-              ),
-              Padding(
-                padding: AppSpacing.screenPadding,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    if (state.loading) const AppLoader(),
-                    if (rows == null && !state.loading)
-                      EmptyState(
-                        state.error ?? 'No data',
-                        icon: Icons.error_outline,
-                      ),
-                    if (!state.loading && rows != null) ...[
-                      _KpiCard(
-                        '% (T+PT) Failure alerts out of total failure alerts',
-                        _overall(
-                          rows,
-                          (p) => p.failureTrue,
-                          (p) => p.failureAlerts,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      _KpiCard(
-                        '% (T+PT) Predictive alerts out of total predictive alerts',
-                        _overall(
-                          rows,
-                          (p) => p.predictiveTrue,
-                          (p) => p.predictiveAlerts,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      _KpiCard(
-                        '% (T+PT) Failure alerts out of actual failures at station',
-                        _overall(
-                          rows,
-                          (p) => p.actualAlerted,
-                          (p) => p.actualFailures,
-                        ),
-                      ),
-                      const SectionTitle(
-                        'Station-wise',
-                        trailing: DownloadButton(),
-                      ),
-                      AppDataTable(
-                        columns: const [
-                          'Zone',
-                          'Division',
-                          'Station',
-                          'Failure alert %',
-                          'Predictive alert %',
-                          'Actual failure %',
-                        ],
-                        rows: rows
-                            .map(
-                              (p) => <Object>[
-                                p.zone,
-                                p.division,
-                                p.station,
-                                _pct(p.failurePct),
-                                _pct(p.predictivePct),
-                                _pct(p.actualPct),
-                              ],
-                            )
-                            .toList(),
-                      ),
-                    ],
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Target: > 60% for all three, 6 months after commissioning.',
-                      style: TextStyle(fontSize: 12, color: Colors.black54),
-                    ),
-                  ],
+              if (state.loading) const AppLoader(),
+              if (rows == null && !state.loading)
+                EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
+              if (!state.loading && rows != null) ...[
+                _KpiCard(
+                  '% (T+PT) Failure alerts out of total failure alerts',
+                  _overall(rows, (p) => p.failureTrue, (p) => p.failureAlerts),
                 ),
+                const SizedBox(height: 8),
+                _KpiCard(
+                  '% (T+PT) Predictive alerts out of total predictive alerts',
+                  _overall(
+                    rows,
+                    (p) => p.predictiveTrue,
+                    (p) => p.predictiveAlerts,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                _KpiCard(
+                  '% (T+PT) Failure alerts out of actual failures at station',
+                  _overall(
+                    rows,
+                    (p) => p.actualAlerted,
+                    (p) => p.actualFailures,
+                  ),
+                ),
+                SectionTitle(
+                  monthWise ? 'By month and station' : 'Station-wise',
+                  trailing: const DownloadButton(),
+                ),
+                AppDataTable(
+                  columns: [
+                    if (monthWise) 'Month',
+                    'Zone',
+                    'Division',
+                    'Station',
+                    'Failure alert %',
+                    'Predictive alert %',
+                    'Actual failure %',
+                  ],
+                  rows: rows
+                      .map(
+                        (p) => <Object>[
+                          if (monthWise) DateFormats.month(p.month ?? '---'),
+                          p.zone,
+                          p.division,
+                          p.station,
+                          _pct(p.failurePct),
+                          _pct(p.predictivePct),
+                          _pct(p.actualPct),
+                        ],
+                      )
+                      .toList(),
+                ),
+              ],
+              const SizedBox(height: 8),
+              const Text(
+                'Target: > 60% for all three, 6 months after commissioning.',
+                style: TextStyle(fontSize: 12, color: Colors.black54),
+              ),
+              const SizedBox(height: 4),
+              const Text(
+                'Alert source (Logic / AI/ML) narrows the first two; the third '
+                'always counts alerts from both sources.',
+                style: AppTextStyles.caption,
               ),
             ],
           ),
         ),
-      ),
+      ],
     );
   }
 }

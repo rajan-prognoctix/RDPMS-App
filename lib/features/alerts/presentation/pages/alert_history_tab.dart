@@ -8,15 +8,23 @@ import '../../../../core/network/search_filter_request.dart';
 import '../../../../core/routes/route_names.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_spacing.dart';
+import '../../../../core/theme/app_text_styles.dart';
 import '../../../../core/utils/date_formats.dart';
+import '../../../../core/widgets/app_card.dart';
+import '../../../../core/widgets/app_dropdown.dart';
 import '../../../../core/widgets/app_loader.dart';
 import '../../../../core/widgets/common_widgets.dart';
 import '../../../../core/widgets/filter_fields.dart';
+import '../../../../core/widgets/report_charts.dart';
 import '../../../../core/widgets/search_filter.dart';
 import '../../../../core/widgets/search_filter_sheet.dart';
 import '../../../../core/widgets/status_badge.dart';
 import '../../../../injection_container.dart';
+import '../../domain/entities/alert.dart';
 import '../bloc/alert_history_bloc.dart';
+
+/// The server sends at most this many alerts (D05).
+const _maxRows = 500;
 
 /// Alert History (Annex E §7.2): all alerts for selected duration & fields (D05).
 class AlertHistoryTab extends StatelessWidget {
@@ -45,10 +53,13 @@ class _AlertHistoryViewState extends State<_AlertHistoryView> {
   /// Applied on Search; null = [_AlertHistoryView.start].
   SearchFilter? _filter;
 
-  /// Filters of Alert History (Annex E p.168, design W05): Alert type, Asset
-  /// type, Asset number, Cause, Alert status, Alert feedback, From / To.
+  String _view = 'List';
+
+  /// Filters of Alert History (Annex E p.168, design W05): Alert type, Alert
+  /// source (§13.8), Asset type, Asset number, Cause, Alert status, Alert feedback, From / To.
   static final _fields = [
     FilterFields.alertType(),
+    FilterFields.alertSource(),
     FilterFields.assetType(),
     FilterFields.assetNumber(),
     FilterFields.cause(),
@@ -58,14 +69,20 @@ class _AlertHistoryViewState extends State<_AlertHistoryView> {
 
   void _search(SearchFilter filter) {
     setState(() => _filter = filter);
-    context.read<AlertHistoryBloc>().add(AlertHistoryRequested(SearchFilterRequest.fromFilter(filter)));
+    // D05 has no month-wise reply: it only groups the Bar / Graph views.
+    context.read<AlertHistoryBloc>().add(
+      AlertHistoryRequested(
+        SearchFilterRequest.fromFilter(filter.copyWith(monthWise: false)),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<AlertHistoryBloc>().state;
     // Newest first, as sent by the server.
-    final alerts = state.alerts?.map((a) => a.toAlert()).toList();
+    final alerts = state.alerts;
+    final monthWise = (_filter ?? widget.start).monthWise;
 
     return ListView(
       children: [
@@ -73,6 +90,7 @@ class _AlertHistoryViewState extends State<_AlertHistoryView> {
           filter: _filter ?? widget.start,
           reset: widget.start,
           fields: _fields,
+          monthWise: true,
           onSearch: _search,
         ),
         Padding(
@@ -84,12 +102,32 @@ class _AlertHistoryViewState extends State<_AlertHistoryView> {
               if (alerts == null && !state.loading)
                 EmptyState(state.error ?? 'No data', icon: Icons.error_outline),
               if (!state.loading && alerts != null) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ViewToggle(
+                    options: const ['List', 'Bar', 'Graph'],
+                    selected: _view,
+                    onChanged: (v) => setState(() => _view = v),
+                  ),
+                ),
                 SectionTitle(
-                  '${alerts.length} alerts',
+                  _view == 'List'
+                      ? '${alerts.length}${alerts.length >= _maxRows ? '+' : ''} alerts'
+                      : 'Alerts per ${monthWise ? 'month' : 'day'}',
                   trailing: const DownloadButton(),
                 ),
                 if (alerts.isEmpty) const EmptyState('No alerts in this period'),
-                ...alerts.map((a) => _HistoryTile(alert: a)),
+                if (_view == 'List')
+                  ...alerts.map((a) => _HistoryTile(alert: a))
+                else if (alerts.isNotEmpty)
+                  AppCard(
+                    margin: EdgeInsets.zero,
+                    child: _HistoryChart(
+                      alerts: alerts,
+                      monthWise: monthWise,
+                      bars: _view == 'Bar',
+                    ),
+                  ),
               ],
             ],
           ),
@@ -99,14 +137,76 @@ class _AlertHistoryViewState extends State<_AlertHistoryView> {
   }
 }
 
+/// Failure and predictive alerts per day (or month) of incidence, oldest first.
+/// Days without alerts are left out.
+class _HistoryChart extends StatelessWidget {
+  final List<Alert> alerts;
+  final bool monthWise;
+  final bool bars;
+  const _HistoryChart({
+    required this.alerts,
+    required this.monthWise,
+    required this.bars,
+  });
+
+  String _period(DateTime d) => monthWise
+      ? DateFormats.month('${d.year}-${d.month}')
+      : DateFormats.date(d).replaceFirst('/${d.year}', '/${d.year % 100}');
+
+  @override
+  Widget build(BuildContext context) {
+    final sorted = [...alerts]
+      ..sort((a, b) => a.incidence.compareTo(b.incidence));
+    final failure = <String, double>{};
+    final predictive = <String, double>{};
+    for (final a in sorted) {
+      final key = _period(a.incidence);
+      final isFailure = Alert.alertTypeOf(a.alertType) == AlertType.failure;
+      failure[key] = (failure[key] ?? 0) + (isFailure ? 1 : 0);
+      predictive[key] = (predictive[key] ?? 0) + (isFailure ? 0 : 1);
+    }
+    final labels = failure.keys.toList();
+    final series = [
+      ChartSeries(
+        label: 'Failure',
+        color: AppColors.failure,
+        values: failure.values.toList(),
+      ),
+      ChartSeries(
+        label: 'Predictive',
+        color: AppColors.predictive,
+        values: predictive.values.toList(),
+      ),
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (bars)
+          ReportStackedBars(labels: labels, series: series)
+        else
+          ReportLineChart(labels: labels, series: series),
+        if (alerts.length >= _maxRows) ...[
+          const SizedBox(height: 8),
+          const Text('First $_maxRows alerts only.', style: AppTextStyles.caption),
+        ],
+      ],
+    );
+  }
+}
+
 class _HistoryTile extends StatelessWidget {
-  final RdpmsAlert alert;
+  final Alert alert;
   const _HistoryTile({required this.alert});
 
   @override
   Widget build(BuildContext context) {
-    final a = alert;
-    final cleared = a.status == AlertStatus.cleared;
+    final a = alert.toAlert();
+    final change = alert.change;
+    final maintainer = [
+      alert.maintainerName,
+      alert.maintainerDesignation,
+      alert.maintainerMobile,
+    ].nonNulls.join(' · ');
     return Card(
       margin: const EdgeInsets.only(bottom: 8),
       child: InkWell(
@@ -128,6 +228,8 @@ class _HistoryTile extends StatelessWidget {
                   StatusBadge(text: a.type.code, color: alertTypeColor(a.type)),
                 ],
               ),
+              const SizedBox(height: 2),
+              Text(alert.assetTypeName, style: AppTextStyles.caption),
               const SizedBox(height: 4),
               Text(
                 a.causeCode,
@@ -136,11 +238,14 @@ class _HistoryTile extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
+              if (a.causeDetail.isNotEmpty)
+                Text(a.causeDetail, style: AppTextStyles.caption),
               const SizedBox(height: 6),
               Wrap(
                 spacing: 16,
                 runSpacing: 4,
                 children: [
+                  _kv('Alert source', Alert.sourceText(alert.alertSource)),
                   _kv('Incidence', DateFormats.dateTime(a.incidence)),
                   _kv(
                     'Rectified',
@@ -150,12 +255,18 @@ class _HistoryTile extends StatelessWidget {
                   ),
                   _kv('Duration', DateFormats.duration(a.duration)),
                   _kv('Status', a.status.code),
-                  _kv('Feedback', a.effectiveFeedback?.code ?? '---'),
-                  if (cleared && a.maintainerName != null)
-                    _kv(
-                      'Maintainer',
-                      '${a.maintainerName}${a.maintainerDesignation == null ? '' : ' (${a.maintainerDesignation})'}',
-                    ),
+                  _kv(
+                    'Feedback',
+                    '${a.effectiveFeedback?.code ?? '---'}'
+                        '${change == null ? '' : ' (changed from ${change.from} by ${change.by})'}',
+                  ),
+                  _kv(
+                    'Feedback time',
+                    a.feedbackTime == null
+                        ? '---'
+                        : DateFormats.dateTime(a.feedbackTime!),
+                  ),
+                  _kv('Maintainer', maintainer.isEmpty ? '---' : maintainer),
                 ],
               ),
               if (a.remarks != null) ...[
@@ -165,6 +276,11 @@ class _HistoryTile extends StatelessWidget {
                   style: const TextStyle(fontSize: 12, color: Colors.black54),
                 ),
               ],
+              if (change != null && change.remarks.isNotEmpty)
+                Text(
+                  'JE/SSE: ${change.remarks}',
+                  style: AppTextStyles.caption,
+                ),
             ],
           ),
         ),

@@ -9,6 +9,7 @@ abstract final class SubTabs {
   static const summary = 'summary';
   static const maintenance = 'maintenance';
   static const review = 'review';
+  static const repeats = 'repeats';
 }
 
 /// The sub-tab the side menu asked for, kept until the page shows it.

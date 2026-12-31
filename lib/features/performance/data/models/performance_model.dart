@@ -1,3 +1,4 @@
+import '../../../../core/utils/json_read.dart';
 import '../../domain/entities/performance.dart';
 
 /// K01 — one Performance row (POST /performance): the three measures of
@@ -20,6 +21,7 @@ class PerformanceModel extends Performance {
     required super.actualFailures,
     required super.actualAlerted,
     required super.actualPct,
+    super.month,
   });
 
   factory PerformanceModel.fromJson(Map<String, dynamic> json) {
@@ -36,6 +38,7 @@ class PerformanceModel extends Performance {
       actualFailures: json['actualFailures'] ?? 0,
       actualAlerted: json['actualAlerted'] ?? 0,
       actualPct: (json['actualPct'] as num? ?? 0).toDouble(),
+      month: JsonRead.strOrNull(json['month']),
     );
   }
 

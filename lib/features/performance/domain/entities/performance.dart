@@ -7,6 +7,8 @@ import 'package:equatable/equatable.dart';
 /// - predictivePct = (T + PT) predictive alerts × 100 / predictive alerts raised.
 /// - actualPct = actual failures alerted with T + PT × 100 / actual failures entered (K03).
 class Performance extends Equatable {
+  /// "yyyy-MM" on a month-wise search; null otherwise.
+  final String? month;
   final String zone;
   final String division;
   final String station;
@@ -33,6 +35,7 @@ class Performance extends Equatable {
     required this.actualFailures,
     required this.actualAlerted,
     required this.actualPct,
+    this.month,
   });
 
   @override
@@ -49,5 +52,6 @@ class Performance extends Equatable {
         actualFailures,
         actualAlerted,
         actualPct,
+        month,
       ];
 }

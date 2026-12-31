@@ -22,7 +22,7 @@ class FeedbackRequestModel extends FeedbackRequest {
       'feedback': feedback,
       if (causeCode != null) 'causeCode': causeCode,
       'remarks': remarks,
-      if (rectifiedAt != null) 'rectifiedAt': DateFormats.api(rectifiedAt!),
+      if (rectifiedAt != null) 'rectification': DateFormats.api(rectifiedAt!),
     };
   }
 }
@@ -39,15 +39,30 @@ class VendorRemarkRequestModel extends VendorRemarkRequest {
   }
 }
 
-/// D09 — JE/SSE final feedback body (POST /alerts/{id}/review).
+/// D09 / D10 — JE/SSE final feedback and change of feedback body.
 class ReviewRequestModel extends ReviewRequest {
-  const ReviewRequestModel({required super.feedback, required super.remarks});
+  const ReviewRequestModel({
+    required super.feedback,
+    required super.remarks,
+    super.causeCode,
+    super.maintainerRemarks,
+  });
 
   factory ReviewRequestModel.fromEntity(ReviewRequest e) =>
-      ReviewRequestModel(feedback: e.feedback, remarks: e.remarks);
+      ReviewRequestModel(
+        feedback: e.feedback,
+        remarks: e.remarks,
+        causeCode: e.causeCode,
+        maintainerRemarks: e.maintainerRemarks,
+      );
 
   Map<String, dynamic> toJson() {
-    return {'feedback': feedback, 'remarks': remarks};
+    return {
+      'feedback': feedback,
+      'remarks': remarks,
+      if (causeCode != null) 'causeCode': causeCode,
+      if (maintainerRemarks != null) 'maintainerRemarks': maintainerRemarks,
+    };
   }
 }
 

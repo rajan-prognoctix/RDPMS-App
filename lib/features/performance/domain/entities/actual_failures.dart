@@ -10,6 +10,12 @@ class ActualFailures extends Equatable {
 
   /// "YYYY-MM-DD".
   final String date;
+
+  /// First day of the period ending on [date]; null when the reply has none.
+  final String? from;
+
+  /// Days one entry covers (interval set by the Zonal Railway); 1 = daily.
+  final int periodDays;
   final List<ActualFailureRow> rows;
 
   /// Null until the entry is saved once.
@@ -20,12 +26,14 @@ class ActualFailures extends Equatable {
     required this.station,
     required this.date,
     required this.rows,
+    this.from,
+    this.periodDays = 1,
     this.savedBy,
     this.savedAt,
   });
 
   @override
-  List<Object?> get props => [station, date, rows, savedBy, savedAt];
+  List<Object?> get props => [station, date, from, periodDays, rows, savedBy, savedAt];
 }
 
 /// One asset in K02.

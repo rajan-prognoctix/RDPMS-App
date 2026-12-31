@@ -103,6 +103,9 @@ class SearchFilter {
   final DateTime? from;
   final DateTime? to;
 
+  /// Month-wise results for the From / To period (report pages).
+  final bool monthWise;
+
   const SearchFilter({
     this.zc,
     this.dc,
@@ -110,6 +113,7 @@ class SearchFilter {
     this.picks = const {},
     this.from,
     this.to,
+    this.monthWise = false,
   });
 
   /// Starting filter for a user: fixed levels of the jurisdiction are set, the
@@ -142,6 +146,7 @@ class SearchFilter {
     Map<String, Pick>? picks,
     DateTime? from,
     DateTime? to,
+    bool? monthWise,
   }) => SearchFilter(
     zc: zc == null ? this.zc : zc(),
     dc: dc == null ? this.dc : dc(),
@@ -149,6 +154,7 @@ class SearchFilter {
     picks: picks ?? this.picks,
     from: from ?? this.from,
     to: to ?? this.to,
+    monthWise: monthWise ?? this.monthWise,
   );
 
   SearchFilter withPick(String key, Pick pick) =>

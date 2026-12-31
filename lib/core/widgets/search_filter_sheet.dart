@@ -24,6 +24,9 @@ class SearchFilterBar extends StatelessWidget {
   /// Days after today the From / To pickers allow (0 = up to now, for history
   /// pages; more for pages with planned periods, e.g. Maintenance mode).
   final int futureDays;
+
+  /// Offer "Month-wise" under From / To (report pages).
+  final bool monthWise;
   final ValueChanged<SearchFilter> onSearch;
 
   const SearchFilterBar({
@@ -34,6 +37,7 @@ class SearchFilterBar extends StatelessWidget {
     this.fields = const [],
     this.stationsCombined = false,
     this.futureDays = 0,
+    this.monthWise = false,
   });
 
   Future<void> _open(BuildContext context) async {
@@ -44,6 +48,7 @@ class SearchFilterBar extends StatelessWidget {
       fields: fields,
       stationsCombined: stationsCombined,
       futureDays: futureDays,
+      monthWise: monthWise,
     );
     if (result != null) onSearch(result);
   }
@@ -61,6 +66,7 @@ class SearchFilterBar extends StatelessWidget {
         if (!filter[f.key].isAll)
           '${f.label}: ${filter[f.key].summary(_labeller(f, filter, j))}',
       if (filter.hasDates) '${_short(filter.from!)} – ${_short(filter.to!)}',
+      if (filter.monthWise) 'Month-wise',
     ];
     return Material(
       color: Colors.white,
@@ -130,6 +136,7 @@ Future<SearchFilter?> showSearchFilterSheet(
   List<FilterField> fields = const [],
   bool stationsCombined = false,
   int futureDays = 0,
+  bool monthWise = false,
 }) {
   return showModalBottomSheet<SearchFilter>(
     context: context,
@@ -142,6 +149,7 @@ Future<SearchFilter?> showSearchFilterSheet(
       fields: fields,
       stationsCombined: stationsCombined,
       futureDays: futureDays,
+      monthWise: monthWise,
     ),
   );
 }
@@ -152,6 +160,7 @@ class _SearchFilterSheet extends StatefulWidget {
   final List<FilterField> fields;
   final bool stationsCombined;
   final int futureDays;
+  final bool monthWise;
 
   const _SearchFilterSheet({
     required this.current,
@@ -159,6 +168,7 @@ class _SearchFilterSheet extends StatefulWidget {
     required this.fields,
     required this.stationsCombined,
     required this.futureDays,
+    required this.monthWise,
   });
 
   @override
@@ -372,6 +382,15 @@ class _SearchFilterSheetState extends State<_SearchFilterSheet> {
                 ],
               ),
             ],
+            if (widget.monthWise)
+              CheckboxListTile(
+                contentPadding: EdgeInsets.zero,
+                controlAffinity: ListTileControlAffinity.leading,
+                value: _draft.monthWise,
+                onChanged: (v) =>
+                    _update(_draft.copyWith(monthWise: v ?? false)),
+                title: const Text('Month-wise', style: AppTextStyles.kvValue),
+              ),
             const SizedBox(height: 16),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),

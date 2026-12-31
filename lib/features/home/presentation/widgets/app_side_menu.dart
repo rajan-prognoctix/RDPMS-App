@@ -31,7 +31,7 @@ class AppSideMenu extends StatelessWidget {
 
   const AppSideMenu({super.key, this.photoUrl});
 
-  static List<Object> _itemsFor(UserRole role, {required bool canReview}) {
+  static List<Object> _itemsFor(UserRole role) {
     final reports = role.canViewReports;
     return [
       const _Section('Monitoring'),
@@ -73,14 +73,22 @@ class AppSideMenu extends StatelessWidget {
             tab: true,
             subTab: SubTabs.maintenance,
           ),
-        if (canReview)
-          const _Link(
+        if (reports) ...const [
+          _Link(
             Icons.rate_review_outlined,
             'PT / F review',
             RouteNames.alerts,
             tab: true,
             subTab: SubTabs.review,
           ),
+          _Link(
+            Icons.repeat,
+            'Repeat alerts',
+            RouteNames.alerts,
+            tab: true,
+            subTab: SubTabs.repeats,
+          ),
+        ],
       ]),
       _Group(Icons.show_chart, 'Telemetry', [
         const _Link(
@@ -133,9 +141,9 @@ class AppSideMenu extends StatelessWidget {
             subTab: SubTabs.history,
           ),
       ]),
-      if (reports) ...const [
-        _Section('Reports'),
-        _Group(Icons.inventory_2_outlined, 'Asset', [
+      if (reports) ...[
+        const _Section('Reports'),
+        const _Group(Icons.inventory_2_outlined, 'Asset', [
           _Link(Icons.list_alt, 'Asset Detail', RouteNames.assetDetail),
           _Link(
             Icons.bar_chart,
@@ -143,7 +151,15 @@ class AppSideMenu extends StatelessWidget {
             RouteNames.assetUtilization,
           ),
         ]),
-        _Link(Icons.speed, 'Performance', RouteNames.performance),
+        _Group(Icons.speed, 'Performance', [
+          const _Link(Icons.speed, 'Performance', RouteNames.performance),
+          if (role.canEnterActualFailures)
+            const _Link(
+              Icons.add_task,
+              'Actual failure entry',
+              RouteNames.actualFailures,
+            ),
+        ]),
       ],
       const _Section('More'),
       const _Link(
@@ -245,10 +261,7 @@ class AppSideMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.paddingOf(context).bottom;
-    final items = _itemsFor(
-      context.watchRole(),
-      canReview: context.watchCanReviewFeedback(),
-    );
+    final items = _itemsFor(context.watchRole());
 
     return Drawer(
       backgroundColor: Colors.white,

@@ -67,7 +67,9 @@ class _FeedbackSheetState<B extends StateStreamableSource<S>, S>
     extends State<_FeedbackSheet<B, S>> {
   late AlertFeedback? _feedback = widget.initial;
   String? _actualCause;
-  DateTime _rectification = DateTime.now();
+
+  /// Optional; starts at the time RDPMS found, if any.
+  late DateTime? _rectification = widget.alert.rectification;
   final _remarks = TextEditingController();
   String? _error;
 
@@ -80,15 +82,20 @@ class _FeedbackSheetState<B extends StateStreamableSource<S>, S>
     super.dispose();
   }
 
+  /// Not asked for F: nothing was put right (D04).
+  bool get _asksRectification =>
+      _feedback != null && _feedback != AlertFeedback.f;
+
   Future<void> _pickRectification() async {
+    final start = _rectification ?? DateTime.now();
     final date = await showDatePicker(
       context: context,
       firstDate: widget.alert.incidence,
       lastDate: DateTime.now(),
-      initialDate: _rectification,
+      initialDate: start,
     );
     if (date == null || !mounted) return;
-    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_rectification));
+    final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(start));
     if (time == null) return;
     setState(() => _rectification = DateTime(date.year, date.month, date.day, time.hour, time.minute));
   }
@@ -100,6 +107,18 @@ class _FeedbackSheetState<B extends StateStreamableSource<S>, S>
     }
     if (_remarks.text.trim().isEmpty) return setState(() => _error = 'Remarks are required');
 
+    final rectifiedAt = _asksRectification ? _rectification : null;
+    if (rectifiedAt != null) {
+      // The same minute as the incidence is allowed.
+      final i = widget.alert.incidence;
+      if (rectifiedAt.isBefore(DateTime(i.year, i.month, i.day, i.hour, i.minute))) {
+        return setState(() => _error = 'Rectification cannot be before the incidence time');
+      }
+      if (rectifiedAt.isAfter(DateTime.now())) {
+        return setState(() => _error = 'Rectification cannot be in the future');
+      }
+    }
+
     final feedback = _feedback!;
     setState(() {
       _sent = feedback;
@@ -109,7 +128,7 @@ class _FeedbackSheetState<B extends StateStreamableSource<S>, S>
       feedback: feedback.code,
       causeCode: feedback == AlertFeedback.pt ? _actualCause : null,
       remarks: _remarks.text.trim(),
-      rectifiedAt: _rectification,
+      rectifiedAt: rectifiedAt,
     ));
   }
 
@@ -183,12 +202,18 @@ class _FeedbackSheetState<B extends StateStreamableSource<S>, S>
               ),
             ],
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: _pickRectification,
-              icon: const Icon(Icons.event_available),
-              label: Text('Rectification: ${DateFormats.dateTime(_rectification)}'),
-            ),
-            const SizedBox(height: 12),
+            if (_asksRectification) ...[
+              OutlinedButton.icon(
+                onPressed: _pickRectification,
+                icon: const Icon(Icons.event_available),
+                label: Text(
+                  _rectification == null
+                      ? 'Rectification date & time (optional)'
+                      : 'Rectification: ${DateFormats.dateTime(_rectification!)}',
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             TextField(
               controller: _remarks,
               minLines: 2,

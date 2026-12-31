@@ -25,6 +25,7 @@ class RouteNames {
   static const String assetDetail = '/asset-detail';
   static const String assetUtilization = '/asset-utilization';
   static const String performance = '/performance';
+  static const String actualFailures = '/performance/actual-failures';
   static const String admin = '/admin';
   static const String adminCreateUser = '/admin/create-user';
   static const String adminEditUser = '/admin/edit-user';

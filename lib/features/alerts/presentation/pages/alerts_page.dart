@@ -12,13 +12,15 @@ import 'alert_live_tab.dart';
 import 'alert_summary_tab.dart';
 import 'maintenance_mode_tab.dart';
 import 'pt_f_review_tab.dart';
+import 'repeat_alerts_tab.dart';
 
 /// Alerts (Annex E §7): Alert Live · Alert History · Alert Summary · Maintenance mode
-/// · PT / F review.
+/// · PT / F review · Repeat alerts (Annex D §13.2).
 /// Tabs follow the user's role (§11.6): History and Summary are reports (not for
 /// Guest users); Maintenance mode is shown to HQ, Division and Station — only
 /// Station users can activate or clear it (control function), the others see it
-/// read-only; PT / F review (Annex D §6–7, Annex E §7.4 note) is for JE/SSE.
+/// read-only; PT / F review (Annex D §6–7, Annex E §7.4 note) is read-only for
+/// all but JE/SSE, who give the final feedback, as on the web app.
 class AlertsPage extends StatelessWidget {
   const AlertsPage({super.key});
 
@@ -34,7 +36,6 @@ class AlertsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final role = context.watchRole();
-    final canReview = context.watchCanReviewFeedback();
     final tabs = <(String, String, Widget)>[
       (SubTabs.live, 'Alert Live', const AlertLiveTab()),
       if (role.canViewReports) ...[
@@ -43,7 +44,10 @@ class AlertsPage extends StatelessWidget {
       ],
       if (role.canViewMaintenance)
         (SubTabs.maintenance, 'Maintenance mode', const MaintenanceModeTab()),
-      if (canReview) (SubTabs.review, 'PT / F review', const PtFReviewTab()),
+      if (role.canViewReports) ...[
+        (SubTabs.review, 'PT / F review', const PtFReviewTab()),
+        (SubTabs.repeats, 'Repeat alerts', const RepeatAlertsTab()),
+      ],
     ];
 
     if (tabs.length == 1) {

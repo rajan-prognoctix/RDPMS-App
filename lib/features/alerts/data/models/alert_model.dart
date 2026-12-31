@@ -26,6 +26,10 @@ class AlertModel extends Alert {
     super.maintainerDesignation,
     super.maintainerMobile,
     super.remarks,
+    super.alertSource,
+    super.escalationLevel,
+    super.feedbackDueBy,
+    super.change,
   });
 
   /// Every field is read safely: a number id, a double duration or a 0/1
@@ -53,8 +57,22 @@ class AlertModel extends Alert {
       maintainerDesignation: JsonRead.strOrNull(json['maintainerDesignation']),
       maintainerMobile: JsonRead.strOrNull(json['maintainerMobile']),
       remarks: JsonRead.strOrNull(json['remarks']),
+      alertSource: JsonRead.strOrNull(json['alertSource']),
+      escalationLevel: JsonRead.strOrNull(json['escalationLevel']),
+      feedbackDueBy: DateFormats.parseApi(json['feedbackDueBy']),
+      change: _change(json['change']),
     );
   }
+
+  static FeedbackChange? _change(Object? json) => json is! Map
+      ? null
+      : FeedbackChange(
+          from: JsonRead.str(json['from']),
+          to: JsonRead.str(json['to']),
+          by: JsonRead.str(json['by']),
+          at: DateFormats.parseApi(json['at']),
+          remarks: JsonRead.str(json['remarks']),
+        );
 
   // ---------------------------------------------------------------------------
   // Mock data (backend not deployed), in the shape of the API document.
@@ -169,6 +187,11 @@ class AlertModel extends Alert {
       'causeCode': causeCode,
       'causeDetail': causeDetail,
       'acknowledged': feedback != null,
+      'alertSource': alertType == 'PREDICTIVE' ? 'AI_ML' : 'LOGIC',
+      if (feedback == null) ...{
+        'escalationLevel': ago.inMinutes < 30 ? 'MAINTAINER' : 'JE_SE',
+        'feedbackDueBy': DateFormats.api(incidence.add(const Duration(hours: 6))),
+      },
       if (feedback != null) ...{
         'status': status ?? 'CLEARED',
         'feedback': feedback,

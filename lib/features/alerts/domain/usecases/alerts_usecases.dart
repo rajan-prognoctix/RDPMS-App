@@ -9,6 +9,7 @@ import '../entities/alert_live.dart';
 import '../entities/alert_requests.dart';
 import '../entities/alert_summary_row.dart';
 import '../entities/new_alerts.dart';
+import '../entities/repeat_alert.dart';
 import '../entities/review_item.dart';
 import '../repositories/alerts_repository.dart';
 
@@ -88,6 +89,16 @@ class GetAlertSummary implements UseCase<List<AlertSummaryRow>, SearchFilterRequ
       repository.getSummary(params);
 }
 
+/// D11 — alerts with their repeats per level (promptness of staff).
+class GetRepeatAlerts implements UseCase<List<RepeatAlert>, SearchFilterRequest> {
+  final AlertsRepository repository;
+  GetRepeatAlerts(this.repository);
+
+  @override
+  Future<Either<Failure, List<RepeatAlert>>> call(SearchFilterRequest params) =>
+      repository.getRepeatAlerts(params);
+}
+
 /// D07 — PT / F alerts of one review stage; params = a [ReviewStages] value.
 class GetReviews implements UseCase<List<ReviewItem>, String> {
   final AlertsRepository repository;
@@ -123,6 +134,16 @@ class GiveReview implements UseCase<void, ReviewParams> {
   @override
   Future<Either<Failure, void>> call(ReviewParams params) =>
       repository.giveReview(params.alertId, params.request);
+}
+
+/// D10 — JE/SSE change of the feedback or remarks of a cleared alert.
+class ChangeFeedback implements UseCase<void, ReviewParams> {
+  final AlertsRepository repository;
+  ChangeFeedback(this.repository);
+
+  @override
+  Future<Either<Failure, void>> call(ReviewParams params) =>
+      repository.changeFeedback(params.alertId, params.request);
 }
 
 class ReviewParams {

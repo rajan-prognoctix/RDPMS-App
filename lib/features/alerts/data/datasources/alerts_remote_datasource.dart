@@ -1,3 +1,4 @@
+import '../../../../core/error/exceptions.dart';
 import '../../../../core/network/api_client.dart';
 import '../../../../core/network/api_endpoints.dart';
 import '../../../../core/network/mock_api.dart';
@@ -10,9 +11,10 @@ import '../models/alert_request_models.dart';
 import '../models/alert_summary_row_model.dart';
 import '../models/new_alerts_model.dart';
 import '../../domain/entities/review_item.dart';
+import '../models/repeat_alert_model.dart';
 import '../models/review_item_model.dart';
 
-/// D01–D09: alerts, feedback and PT / F review; F02 new alerts.
+/// D01–D09: alerts, feedback and PT / F review; D11 repeat alerts; F02 new alerts.
 abstract class AlertsRemoteDataSource {
   Future<AlertLiveModel> getLiveAlerts(SearchFilterRequest request);
   Future<AlertDetailModel> getAlertDetail(String id);
@@ -23,6 +25,12 @@ abstract class AlertsRemoteDataSource {
   Future<List<ReviewItemModel>> getReviews(String stage);
   Future<void> giveVendorRemark(String id, VendorRemarkRequestModel request);
   Future<void> giveReview(String id, ReviewRequestModel request);
+
+  /// D10 — JE/SSE change of the feedback or remarks of a cleared alert.
+  Future<void> changeFeedback(String id, ReviewRequestModel request);
+
+  /// D11 — alerts of the period with their repeats per level.
+  Future<List<RepeatAlertModel>> getRepeatAlerts(SearchFilterRequest request);
 
   /// F02 — alerts raised after [since].
   Future<NewAlertsModel> getNewAlerts(DateTime since);
@@ -35,7 +43,11 @@ class AlertsRemoteDataSourceImpl implements AlertsRemoteDataSource {
   @override
   Future<AlertLiveModel> getLiveAlerts(SearchFilterRequest request) => callApi(
         api: () async {
-          final data = await client.post(ApiEndpoints.alertsLive, data: request.toJson());
+          final data = await client.post(ApiEndpoints.alertsLive, data: {
+            // D01 answers 400 without `alert_type`.
+            'alert_type': const ['ALL'],
+            ...request.toJson(),
+          });
           return AlertLiveModel.fromJson(data);
         },
         mock: AlertLiveModel.mock,
@@ -79,7 +91,7 @@ class AlertsRemoteDataSourceImpl implements AlertsRemoteDataSource {
   @override
   Future<List<AlertModel>> getHistory(SearchFilterRequest request) => callApi(
         api: () async {
-          final data = await client.post(ApiEndpoints.alertsHistory, data: request.toJson());
+          final data = await client.post(ApiEndpoints.alertsHistory, data: request.toAlertReportJson());
           return (data as List).map((e) => AlertModel.fromJson(e)).toList();
         },
         mock: () => AlertModel.mockHistoryJson.map(AlertModel.fromJson).toList()
@@ -89,7 +101,7 @@ class AlertsRemoteDataSourceImpl implements AlertsRemoteDataSource {
   @override
   Future<List<AlertSummaryRowModel>> getSummary(SearchFilterRequest request) => callApi(
         api: () async {
-          final data = await client.post(ApiEndpoints.alertsSummary, data: request.toJson());
+          final data = await client.post(ApiEndpoints.alertsSummary, data: request.toAlertReportJson());
           return AlertSummaryRowModel.listFromJson(data);
         },
         mock: AlertSummaryRowModel.mock,
@@ -115,6 +127,28 @@ class AlertsRemoteDataSourceImpl implements AlertsRemoteDataSource {
         api: () => client.post(ApiEndpoints.alertReview(id), data: request.toJson()),
         mock: () => _MockActions.giveReview(id, request),
       );
+
+  @override
+  Future<void> changeFeedback(String id, ReviewRequestModel request) => callApi(
+        api: () => client.post(ApiEndpoints.alertFeedbackChange(id), data: request.toJson()),
+        mock: () => _MockActions.changeFeedback(id, request),
+      );
+
+  @override
+  Future<List<RepeatAlertModel>> getRepeatAlerts(SearchFilterRequest request) => callApi(
+        api: () async {
+          // D11 answers 400 when alert_type or asset_number is missing, and
+          // has no `combine`.
+          final body = {
+            'alert_type': const ['ALL'],
+            'asset_number': const ['ALL'],
+            ...request.toJson(),
+          }..remove('combine');
+          final data = await client.post(ApiEndpoints.alertsRepeats, data: body);
+          return RepeatAlertModel.listFromJson(data);
+        },
+        mock: RepeatAlertModel.mock,
+      );
 }
 
 /// While mocking, applies an action to the mock lists so the next load shows
@@ -134,8 +168,9 @@ class _MockActions {
     AlertModel.mockLiveJson.remove(alert);
     alert.addAll({
       'acknowledged': true,
-      'status': request.rectifiedAt == null ? 'PENDING' : 'CLEARED',
-      'rectification': request.rectifiedAt == null ? null : DateFormats.api(request.rectifiedAt!),
+      'status': 'CLEARED',
+      if (request.feedback != 'F')
+        'rectification': request.rectifiedAt == null ? now : DateFormats.api(request.rectifiedAt!),
       'feedback': request.feedback,
       'feedbackAt': now,
       'maintainerName': 'Demo Maintainer',
@@ -178,6 +213,27 @@ class _MockActions {
     AlertModel.mockJsonById(id)?.addAll({
       'feedback': request.feedback,
       'remarks': request.remarks,
+    });
+  }
+
+  /// D10 is not live: a real alert is not in the mock lists, so say so rather
+  /// than report a change that was not saved.
+  static void changeFeedback(String id, ReviewRequestModel request) {
+    final alert = AlertModel.mockJsonById(id);
+    if (alert == null) {
+      throw const ServerException('Change feedback is not connected to the server yet. Nothing was saved.');
+    }
+    alert.addAll({
+      'change': {
+        'from': alert['feedback'],
+        'to': request.feedback,
+        'by': 'JE/SSE',
+        'at': DateFormats.api(DateTime.now()),
+        'remarks': request.remarks,
+      },
+      'feedback': request.feedback,
+      'causeCode': ?request.causeCode,
+      'remarks': ?request.maintainerRemarks,
     });
   }
 

@@ -38,6 +38,18 @@ class Alert extends Equatable {
   final String? maintainerMobile;
   final String? remarks;
 
+  /// "LOGIC" or "AI_ML" (§13.8); null when not sent.
+  final String? alertSource;
+
+  /// Highest level the alert was sent to ("MAINTAINER", "JE_SE", …).
+  final String? escalationLevel;
+
+  /// Feedback with remarks is due by; null = no time limit or not sent.
+  final DateTime? feedbackDueBy;
+
+  /// Last change of the feedback by JE/SSE; null when not changed.
+  final FeedbackChange? change;
+
   const Alert({
     required this.id,
     required this.zone,
@@ -60,7 +72,19 @@ class Alert extends Equatable {
     this.maintainerDesignation,
     this.maintainerMobile,
     this.remarks,
+    this.alertSource,
+    this.escalationLevel,
+    this.feedbackDueBy,
+    this.change,
   });
+
+  /// "LOGIC" → "Logic", "AI_ML" → "AI/ML"; "---" when not known.
+  static String sourceText(String? code) => switch (code?.toUpperCase()) {
+        null || '' => '---',
+        'LOGIC' => 'Logic',
+        'AI_ML' => 'AI/ML',
+        _ => code!,
+      };
 
   /// Converts to the UI class used by [AlertCard] and the detail page.
   RdpmsAlert toAlert() => RdpmsAlert(
@@ -122,5 +146,29 @@ class Alert extends Equatable {
         maintainerDesignation,
         maintainerMobile,
         remarks,
+        alertSource,
+        escalationLevel,
+        feedbackDueBy,
+        change,
       ];
+}
+
+/// Feedback changed by JE/SSE (D09 / D10, Annex D §6–7).
+class FeedbackChange extends Equatable {
+  final String from;
+  final String to;
+  final String by;
+  final DateTime? at;
+  final String remarks;
+
+  const FeedbackChange({
+    required this.from,
+    required this.to,
+    required this.by,
+    required this.at,
+    required this.remarks,
+  });
+
+  @override
+  List<Object?> get props => [from, to, by, at, remarks];
 }

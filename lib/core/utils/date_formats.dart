@@ -41,6 +41,16 @@ class DateFormats {
   static DateTime? parseApi(Object? value) =>
       value is String && value.isNotEmpty ? DateTime.tryParse(value)?.toLocal() : null;
 
+  /// API month "2026-12" → "Dec-26"; other text is returned as it is.
+  static String month(String value) {
+    const names = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    final parts = value.split('-').map(int.tryParse).toList();
+    if (parts.length != 2 || parts.contains(null)) return value;
+    final month = parts[1]!;
+    if (month < 1 || month > 12) return value;
+    return '${names[month - 1]}-${_pad(parts[0]! % 100)}';
+  }
+
   static String duration(Duration d) =>
       '${_pad(d.inHours)}:${_pad(d.inMinutes % 60)}:${_pad(d.inSeconds % 60)}';
 }

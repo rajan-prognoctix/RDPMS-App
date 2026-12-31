@@ -40,6 +40,7 @@ class ApiEndpoints {
     alertsLive, // D01
     alertsHistory, // D05
     alertsSummary, // D06
+    alertsRepeats, // D11
     // F — alert delivery
     devicePushToken, // F01
     newAlerts, // F02
@@ -179,6 +180,12 @@ class ApiEndpoints {
 
   /// D09 — JE/SSE final feedback.
   static String alertReview(String id) => '/alerts/$id/review';
+
+  /// D10 — JE/SSE change of feedback or remarks of a cleared alert. Not live.
+  static String alertFeedbackChange(String id) => '/alerts/$id/feedback/change';
+
+  /// D11 — repeat alerts (promptness of staff).
+  static const String alertsRepeats = '/alerts/repeats';
 
   // ---------------------------------------------------------------------------
   // E — Maintenance mode
